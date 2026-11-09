@@ -96,6 +96,9 @@ class PurchasePaymentService
             $invoice = PurchaseInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
             BranchAccess::authorize($actor, (int) $invoice->branch_id);
             $original = PurchasePayment::where('purchase_invoice_id', $invoice->id)->where('idempotency_key', self::initialKey($invoice->id))->first();
+            if ($original?->state === 'draft') {
+                throw ValidationException::withMessages(['purchase_invoice_id' => 'Confirm the purchase initial payment before recording another settlement.']);
+            }
             $data['cashbook_id'] = $data['cashbook_id'] ?? $original?->cashbook_id;
             if (! $data['cashbook_id']) {
                 throw ValidationException::withMessages(['cashbook_id' => 'Select a cashbook for this payable settlement.']);

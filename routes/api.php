@@ -124,6 +124,8 @@ Route::prefix('v1')->group(function (): void {
             Route::get('suppliers', [SupplierController::class, 'index'])->middleware('permission:setup.suppliers.view');
             Route::post('suppliers', [SupplierController::class, 'store'])->middleware('permission:setup.suppliers.create');
             Route::post('suppliers/{supplier}/payables/adjustments', [SupplierController::class, 'adjustPayable'])->middleware('permission:setup.suppliers.update');
+            Route::get('suppliers/{supplier}/payables/open-invoices', [SupplierController::class, 'outstandingPayableInvoices'])->middleware('permission:purchasing.payments.view');
+            Route::post('suppliers/{supplier}/payables/settlements', [SupplierController::class, 'settlePayableInvoice'])->middleware(['permission:purchasing.payments.create', FinancialSecurityAudit::class]);
             Route::get('suppliers/{supplier}', [SupplierController::class, 'show'])->middleware('permission:setup.suppliers.view');
             Route::get('suppliers/{supplier}/payables', [SupplierController::class, 'payables'])->middleware('permission:setup.suppliers.view');
             Route::post('suppliers/{supplier}', [SupplierController::class, 'update'])->middleware('permission:setup.suppliers.update');

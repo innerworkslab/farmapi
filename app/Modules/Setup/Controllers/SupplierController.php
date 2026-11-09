@@ -3,10 +3,13 @@
 namespace App\Modules\Setup\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Financial\Resources\FinancialRecordResource;
 use App\Modules\Setup\Models\Supplier;
 use App\Modules\Setup\Requests\SupplierPayableAdjustmentRequest;
+use App\Modules\Setup\Requests\SupplierPayableSettlementRequest;
 use App\Modules\Setup\Requests\SupplierRequest;
 use App\Modules\Setup\Resources\BusinessMasterResource;
+use App\Modules\Setup\Resources\SupplierPayableInvoiceResource;
 use App\Modules\Setup\Services\SupplierService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,6 +37,21 @@ class SupplierController extends Controller
     public function payables(Request $request, Supplier $supplier): JsonResponse
     {
         return response()->json(['data' => $this->service->payableSummary($supplier, $request->user())]);
+    }
+
+    public function outstandingPayableInvoices(Request $request, Supplier $supplier): AnonymousResourceCollection
+    {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'per_page' => ['nullable', 'integer', 'between:1,100'],
+        ]);
+
+        return SupplierPayableInvoiceResource::collection($this->service->outstandingPayableInvoices($supplier, $filters, $request->user()));
+    }
+
+    public function settlePayableInvoice(SupplierPayableSettlementRequest $request, Supplier $supplier): FinancialRecordResource
+    {
+        return new FinancialRecordResource($this->service->settlePayableInvoice($supplier, $request->validated(), $request->user()));
     }
 
     public function adjustPayable(SupplierPayableAdjustmentRequest $request, Supplier $supplier): JsonResponse

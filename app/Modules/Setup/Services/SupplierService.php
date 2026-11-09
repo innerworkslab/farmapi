@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\Financial\Support\Money;
 use App\Modules\Purchasing\Models\PurchaseInvoice;
 use App\Modules\Purchasing\Models\PurchasePayment;
+use App\Modules\Purchasing\Services\PurchasePaymentService;
 use App\Modules\Setup\Models\Supplier;
 use App\Modules\Setup\Models\Branch;
 use App\Modules\Setup\Models\SupplierPayableEntry;
@@ -183,6 +184,41 @@ class SupplierService extends BusinessMasterService
             ])->all(),
             'balances' => $balances,
         ];
+    }
+
+    /** @param array<string, mixed> $filters */
+    public function outstandingPayableInvoices(Supplier $supplier, array $filters, User $actor): LengthAwarePaginator
+    {
+        $confirmedPayments = PurchasePayment::query()
+            ->where('state', 'confirmed')
+            ->select('purchase_invoice_id')
+            ->selectRaw('SUM(amount) as paid_amount')
+            ->groupBy('purchase_invoice_id');
+
+        return BranchAccess::scope(PurchaseInvoice::query(), $actor)
+            ->leftJoinSub($confirmedPayments, 'confirmed_payments', fn ($join) => $join->on('confirmed_payments.purchase_invoice_id', '=', 'purchase_invoices.id'))
+            ->where('purchase_invoices.supplier_id', $supplier->id)
+            ->whereIn('purchase_invoices.status', [PurchaseInvoice::STATUS_OPEN, PurchaseInvoice::STATUS_CONFIRMED])
+            ->whereDoesntHave('payments', fn ($query) => $query->where('state', 'draft')->where('idempotency_key', 'like', 'purchase-invoice-initial-%'))
+            ->whereRaw('purchase_invoices.total_amount > COALESCE(confirmed_payments.paid_amount, 0)')
+            ->when($filters['search'] ?? null, fn ($query, string $search) => $query->where('purchase_invoices.invoice_number', 'like', "%{$search}%"))
+            ->with('branch')
+            ->select('purchase_invoices.*')
+            ->selectRaw('COALESCE(confirmed_payments.paid_amount, 0) as confirmed_paid_amount')
+            ->orderByDesc('purchase_invoices.invoice_date')
+            ->orderByDesc('purchase_invoices.id')
+            ->paginate((int) ($filters['per_page'] ?? 15));
+    }
+
+    /** @param array<string, mixed> $data */
+    public function settlePayableInvoice(Supplier $supplier, array $data, User $actor): PurchasePayment
+    {
+        $invoice = PurchaseInvoice::query()
+            ->where('supplier_id', $supplier->id)
+            ->whereIn('status', [PurchaseInvoice::STATUS_OPEN, PurchaseInvoice::STATUS_CONFIRMED])
+            ->findOrFail($data['purchase_invoice_id']);
+
+        return app(PurchasePaymentService::class)->create($invoice, $data, $actor);
     }
 
     public function adjustPayable(Supplier $supplier, array $data, User $actor): SupplierPayableEntry
