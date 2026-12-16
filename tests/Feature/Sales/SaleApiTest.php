@@ -25,6 +25,31 @@ class SaleApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_customer_receivable_endpoints_list_and_settle_sales(): void
+    {
+        $s = $this->fixture();
+        foreach (['setup.customers.view', 'setup.customers.update'] as $permission) {
+            Permission::findOrCreate($permission, 'web');
+            $s['user']->givePermissionTo($permission);
+        }
+        $sale = $this->postJson('/api/v1/sales', $this->payload($s))->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/sales/'.$sale.'/confirm')->assertOk();
+        $base = '/api/v1/setup/customers/'.$s['customer']->id.'/receivables';
+        $this->getJson($base)->assertOk()->assertJsonPath('data.balances.0.invoice_amount', '180.00')
+            ->assertJsonPath('data.balances.0.paid_amount', '30.00')->assertJsonPath('data.outstanding_balance', '150.00');
+        $this->getJson($base.'/open-invoices')->assertOk()->assertJsonPath('data.0.sale_id', $sale)
+            ->assertJsonPath('data.0.outstanding_amount', '150.00');
+        $payment = ['sale_id' => $sale, 'amount' => '150.00', 'cashbook_id' => $s['cashbook']->id,
+            'cash_category_id' => $s['cashIn']->id, 'idempotency_key' => 'customer-settlement-1'];
+        $this->postJson($base.'/settlements', $payment)->assertOk()->assertJsonPath('data.ar_amount', '0.00');
+        $this->postJson($base.'/settlements', $payment)->assertOk();
+        $this->getJson($base.'/open-invoices')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($base)->assertOk()->assertJsonPath('data.outstanding_balance', '0.00');
+        $this->postJson($base.'/adjustments', ['branch_id' => $s['branch']->id, 'amount' => '-1.00',
+            'reason' => 'Excess adjustment', 'idempotency_key' => 'customer-adjust-1'])
+            ->assertUnprocessable()->assertJsonValidationErrors('amount');
+    }
+
     public function test_sale_posts_stock_receipt_and_receivable_once_and_cancels_atomically(): void
     {
         $s = $this->fixture();

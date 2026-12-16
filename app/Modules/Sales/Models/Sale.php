@@ -4,6 +4,7 @@ namespace App\Modules\Sales\Models;
 
 use App\Modules\Inventory\Models\InventoryBalance;
 use App\Modules\Setup\Models\Customer;
+use App\Modules\Setup\Models\Branch;
 use App\Modules\Setup\Models\FarmInformation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +27,11 @@ class Sale extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function farm(): BelongsTo

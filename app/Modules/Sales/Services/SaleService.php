@@ -175,6 +175,7 @@ class SaleService
         return DB::transaction(function () use ($sale, $reason, $actor): Sale {
             $sale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
             BranchAccess::authorize($actor, (int) $sale->branch_id);
+            Customer::query()->whereKey($sale->customer_id)->lockForUpdate()->firstOrFail();
             if ($sale->status !== 'confirmed') {
                 throw ValidationException::withMessages(['sale' => 'Only confirmed sales can be cancelled.']);
             }
@@ -217,6 +218,7 @@ class SaleService
         return DB::transaction(function () use ($sale, $data, $actor): Sale {
             $sale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
             BranchAccess::authorize($actor, (int) $sale->branch_id);
+            Customer::query()->whereKey($sale->customer_id)->lockForUpdate()->firstOrFail();
             if ($sale->status !== 'confirmed') {
                 throw ValidationException::withMessages(['sale' => 'Receipts can only be applied to confirmed sales.']);
             }

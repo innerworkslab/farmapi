@@ -5,6 +5,8 @@ namespace App\Modules\Setup\Services;
 use App\Models\User;
 use App\Modules\Financial\Support\Money;
 use App\Modules\Sales\Models\CustomerReceivableEntry;
+use App\Modules\Sales\Models\Sale;
+use App\Modules\Sales\Services\SaleService;
 use App\Modules\Setup\Models\Customer;
 use App\Modules\Setup\Models\Branch;
 use App\Modules\Setup\Repositories\CustomerRepository;
@@ -99,25 +101,39 @@ class CustomerService extends BusinessMasterService
 
     public function adjustReceivable(Customer $customer, array $data, User $actor): CustomerReceivableEntry
     {
-        BranchAccess::authorize($actor, (int) $data['branch_id']);
-        $existing = CustomerReceivableEntry::query()->where('idempotency_key', $data['idempotency_key'])->first();
-        if ($existing) {
-            if ((int) $existing->customer_id !== (int) $customer->id || (int) $existing->branch_id !== (int) $data['branch_id'] || Money::minor($existing->amount) !== Money::minor($data['amount']) || $existing->reference !== mb_substr($data['reason'], 0, 255)) {
-                throw ValidationException::withMessages(['idempotency_key' => 'This key was used for a different receivable adjustment.']);
+        return DB::transaction(function () use ($customer, $data, $actor): CustomerReceivableEntry {
+            $customer = Customer::query()->lockForUpdate()->findOrFail($customer->id);
+            BranchAccess::authorize($actor, (int) $data['branch_id']);
+            $existing = CustomerReceivableEntry::query()->where('idempotency_key', $data['idempotency_key'])->lockForUpdate()->first();
+            if ($existing) {
+                if ($existing->entry_type !== 'adjustment' || (int) $existing->customer_id !== (int) $customer->id || (int) $existing->branch_id !== (int) $data['branch_id'] || Money::minor($existing->amount) !== Money::minor($data['amount']) || $existing->reference !== mb_substr($data['reason'], 0, 255)) {
+                    throw ValidationException::withMessages(['idempotency_key' => 'This key was used for a different receivable adjustment.']);
+                }
+
+                return $existing;
             }
 
-            return $existing;
-        }
-        $entry = CustomerReceivableEntry::query()->create([
-            'customer_id' => $customer->id, 'sale_id' => null, 'branch_id' => $data['branch_id'],
-            'entry_type' => 'adjustment', 'amount' => $data['amount'], 'reference' => mb_substr($data['reason'], 0, 255),
-            'idempotency_key' => $data['idempotency_key'], 'business_date' => today(), 'created_by_id' => $actor->id,
-        ]);
-        activity('setup')->performedOn($customer)->causedBy($actor)
-            ->withProperties(['entry_id' => $entry->id, 'amount' => $entry->amount, 'branch_id' => $entry->branch_id, 'reason' => $data['reason']])
-            ->log('Customer receivable adjusted');
+            $amount = Money::minor((string) $data['amount']);
+            if ($amount < 0) {
+                $balance = CustomerReceivableEntry::query()
+                    ->where('customer_id', $customer->id)->where('branch_id', $data['branch_id'])
+                    ->lockForUpdate()->get(['amount'])
+                    ->sum(fn (CustomerReceivableEntry $entry): int => Money::minor($entry->amount));
+                if ($balance + $amount < 0) {
+                    throw ValidationException::withMessages(['amount' => 'Adjustment cannot reduce the branch receivable below zero.']);
+                }
+            }
+            $entry = CustomerReceivableEntry::query()->create([
+                'customer_id' => $customer->id, 'sale_id' => null, 'branch_id' => $data['branch_id'],
+                'entry_type' => 'adjustment', 'amount' => $data['amount'], 'reference' => mb_substr($data['reason'], 0, 255),
+                'idempotency_key' => $data['idempotency_key'], 'business_date' => today(), 'created_by_id' => $actor->id,
+            ]);
+            activity('setup')->performedOn($customer)->causedBy($actor)
+                ->withProperties(['entry_id' => $entry->id, 'amount' => $entry->amount, 'branch_id' => $entry->branch_id, 'reason' => $data['reason']])
+                ->log('Customer receivable adjusted');
 
-        return $entry;
+            return $entry;
+        });
     }
 
     public function receivableRecords(Customer $customer, User $actor): array
@@ -127,6 +143,25 @@ class CustomerService extends BusinessMasterService
             $actor,
         )->orderBy('business_date')->orderBy('id')->get();
         $balance = $entries->sum(fn (CustomerReceivableEntry $entry): int => Money::minor($entry->amount));
+
+        $sales = BranchAccess::scope(Sale::query()->where('customer_id', $customer->id)->where('status', 'confirmed'), $actor)
+            ->selectRaw('currency_code, SUM(total_amount) as invoice_amount, SUM(paid_amount) as paid_amount')
+            ->groupBy('currency_code')->get();
+        $opening = $entries->whereNull('sale_id')->sum(fn (CustomerReceivableEntry $entry): int => Money::minor($entry->amount));
+        $balances = $sales->map(function ($sale) use (&$opening, $sales): array {
+            $initial = $sales->count() === 1 ? $opening : 0;
+            $opening -= $initial;
+            $invoiced = Money::minor((string) $sale->invoice_amount);
+            $paid = Money::minor((string) $sale->paid_amount);
+
+            return ['currency_code' => $sale->currency_code, 'opening_balance' => Money::decimal($initial),
+                'invoice_amount' => Money::decimal($invoiced), 'paid_amount' => Money::decimal($paid),
+                'outstanding_amount' => Money::decimal($initial + $invoiced - $paid)];
+        })->all();
+        if ($opening !== 0 || $balances === []) {
+            $balances[] = ['currency_code' => null, 'opening_balance' => Money::decimal($opening),
+                'invoice_amount' => '0.00', 'paid_amount' => '0.00', 'outstanding_amount' => Money::decimal($opening)];
+        }
 
         return [
             'customer_id' => $customer->id,
@@ -141,6 +176,26 @@ class CustomerService extends BusinessMasterService
                 'reference' => $entry->reference,
             ])->all(),
             'outstanding_balance' => Money::decimal($balance),
+            'balances' => $balances,
         ];
+    }
+
+    /** @param array<string, mixed> $filters */
+    public function outstandingReceivableInvoices(Customer $customer, array $filters, User $actor): LengthAwarePaginator
+    {
+        return BranchAccess::scope(Sale::query()->where('customer_id', $customer->id), $actor)
+            ->where('status', 'confirmed')->where('ar_amount', '>', 0)
+            ->with('branch')
+            ->when($filters['search'] ?? null, fn ($query, string $search) => $query->where('sale_number', 'like', "%{$search}%"))
+            ->orderByDesc('sale_date')->orderByDesc('id')
+            ->paginate((int) ($filters['per_page'] ?? 15));
+    }
+
+    /** @param array<string, mixed> $data */
+    public function settleReceivableInvoice(Customer $customer, array $data, User $actor): Sale
+    {
+        $sale = Sale::query()->where('customer_id', $customer->id)->where('status', 'confirmed')->findOrFail($data['sale_id']);
+
+        return app(SaleService::class)->receive($sale, $data, $actor);
     }
 }
