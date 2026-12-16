@@ -9,6 +9,7 @@ use App\Modules\Setup\Models\Customer;
 use App\Modules\Setup\Models\Branch;
 use App\Modules\Setup\Repositories\CustomerRepository;
 use App\Support\BranchAccess;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,6 +19,35 @@ class CustomerService extends BusinessMasterService
     public function __construct(CustomerRepository $repository)
     {
         parent::__construct($repository);
+    }
+
+    /** @param array<string, mixed> $filters */
+    public function paginate(array $filters, ?User $actor = null): LengthAwarePaginator
+    {
+        $paginator = parent::paginate($filters, $actor);
+        $customers = $paginator->getCollection();
+        if ($customers->isEmpty()) {
+            return $paginator;
+        }
+
+        $entries = CustomerReceivableEntry::query()->whereIn('customer_id', $customers->modelKeys());
+        if ($actor !== null) {
+            $entries = BranchAccess::scope($entries, $actor);
+        }
+        $balances = $entries
+            ->selectRaw('customer_id, SUM(amount) as balance')
+            ->groupBy('customer_id')
+            ->pluck('balance', 'customer_id');
+
+        $customers->each(function (Customer $customer) use ($balances): void {
+            $totalCredit = max(Money::minor((string) ($balances[$customer->id] ?? '0')), 0);
+            $availableCredit = max(Money::minor((string) ($customer->credit_limit ?? '0')) - $totalCredit, 0);
+
+            $customer->setAttribute('total_credit', Money::decimal($totalCredit));
+            $customer->setAttribute('available_credit', Money::decimal($availableCredit));
+        });
+
+        return $paginator;
     }
 
     public function createWithOpeningBalance(array $data, User $actor): Customer

@@ -18,7 +18,7 @@ class CustomerController extends Controller
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        return BusinessMasterResource::collection($this->service->paginate($request->query()));
+        return BusinessMasterResource::collection($this->service->paginate($request->query(), $request->user()));
     }
 
     public function store(CustomerRequest $request): BusinessMasterResource

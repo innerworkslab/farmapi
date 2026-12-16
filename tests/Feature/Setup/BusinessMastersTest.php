@@ -301,6 +301,31 @@ class BusinessMastersTest extends TestCase
             ->assertJsonPath('data.entries.1.amount', '-50.00');
     }
 
+    public function test_customer_list_calculates_credit_from_accessible_receivable_entries(): void
+    {
+        $user = $this->actingWithPermissions($this->permissionsFor('customers'));
+        $branch = Branch::query()->create(['code' => 'BR-CREDIT', 'name' => 'Credit Branch', 'status' => 'active']);
+        $other = Branch::query()->create(['code' => 'BR-OTHER', 'name' => 'Other Branch', 'status' => 'active']);
+        $user->branches()->attach($branch->id);
+        $payload = ['type' => 'retail', 'phone_number' => '123', 'preferred_branch_id' => $branch->id, 'credit_limit' => '1000.00'];
+        $id = $this->postJson('/api/v1/setup/customers', $payload + ['name' => 'A Credit', 'opening_balance' => '250.00'])->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/setup/customers', $payload + ['name' => 'B Credit'])->assertCreated();
+        foreach ([[$branch->id, '-50.25'], [$other->id, '100.00']] as $index => [$branchId, $amount]) {
+            CustomerReceivableEntry::query()->create([
+                'customer_id' => $id, 'branch_id' => $branchId, 'entry_type' => 'adjustment',
+                'amount' => $amount, 'reference' => 'Credit test', 'idempotency_key' => 'credit-test-'.$index,
+                'business_date' => today(),
+            ]);
+        }
+
+        $this->getJson('/api/v1/setup/customers?search=Credit')
+            ->assertOk()
+            ->assertJsonPath('data.0.total_credit', '199.75')
+            ->assertJsonPath('data.0.available_credit', '800.25')
+            ->assertJsonPath('data.1.total_credit', '0.00')
+            ->assertJsonPath('data.1.available_credit', '1000.00');
+    }
+
     public function test_customer_code_is_generated_in_order_and_client_code_is_ignored(): void
     {
         $this->actingWithPermissions($this->permissionsFor('customers'));
