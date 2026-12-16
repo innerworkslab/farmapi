@@ -25,6 +25,31 @@ class SaleApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_account_receipt_allocates_opening_then_sale_and_reverses_once(): void
+    {
+        $s = $this->fixture();
+        CustomerReceivableEntry::query()->create([
+            'customer_id' => $s['customer']->id, 'branch_id' => $s['branch']->id,
+            'entry_type' => 'opening_balance', 'amount' => '40.00', 'reference' => 'Opening',
+            'business_date' => today()->subDay(), 'idempotency_key' => 'opening-test',
+        ]);
+        $sale = $this->postJson('/api/v1/sales', $this->payload($s))->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/sales/'.$sale.'/confirm')->assertOk();
+        $base = '/api/v1/setup/customers/'.$s['customer']->id.'/receivables/settlements';
+        $body = ['amount' => '70.00', 'cashbook_id' => $s['cashbook']->id,
+            'cash_category_id' => $s['cashIn']->id, 'idempotency_key' => 'fifo-customer'];
+        $id = $this->postJson($base, $body)->assertOk()->assertJsonPath('data.allocations.0.target_type', 'account')
+            ->assertJsonPath('data.allocations.0.amount', '40.00')->assertJsonPath('data.allocations.1.amount', '30.00')->json('data.id');
+        $this->postJson($base, $body)->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertDatabaseHas('sales', ['id' => $sale, 'ar_amount' => '120.00']);
+        $this->assertDatabaseCount('account_settlements', 1);
+        $this->postJson($base.'/'.$id.'/reverse', ['reason' => 'Incorrect payment'])->assertOk();
+        $this->postJson($base.'/'.$id.'/reverse', ['reason' => 'Incorrect payment'])->assertOk();
+        $this->assertDatabaseHas('sales', ['id' => $sale, 'ar_amount' => '150.00']);
+        $this->postJson($base, array_merge($body, ['amount' => '191.00', 'idempotency_key' => 'excess']))
+            ->assertUnprocessable()->assertJsonValidationErrors('amount');
+    }
+
     public function test_customer_receivable_endpoints_list_and_settle_sales(): void
     {
         $s = $this->fixture();

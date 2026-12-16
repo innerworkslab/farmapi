@@ -3,6 +3,8 @@
 namespace App\Modules\Setup\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Financial\Models\AccountSettlement;
+use App\Modules\Financial\Services\AccountSettlementService;
 use App\Modules\Setup\Models\Customer;
 use App\Modules\Setup\Requests\CustomerReceivableAdjustmentRequest;
 use App\Modules\Setup\Requests\CustomerReceivableSettlementRequest;
@@ -57,7 +59,20 @@ class CustomerController extends Controller
 
     public function settleReceivableInvoice(CustomerReceivableSettlementRequest $request, Customer $customer): JsonResponse
     {
-        return response()->json(['data' => $this->service->settleReceivableInvoice($customer, $request->validated(), $request->user())]);
+        $data = $request->validated();
+        $result = isset($data['sale_id'])
+            ? $this->service->settleReceivableInvoice($customer, $data, $request->user())
+            : app(AccountSettlementService::class)->create('customer', $customer->id, $data, $request->user());
+
+        return response()->json(['data' => $result]);
+    }
+
+    public function reverseSettlement(Request $request, Customer $customer, AccountSettlement $settlement): JsonResponse
+    {
+        abort_unless($settlement->account_type === 'customer' && (int) $settlement->account_id === (int) $customer->id, 404);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:1000']]);
+
+        return response()->json(['data' => app(AccountSettlementService::class)->reverse($settlement, $data['reason'], $request->user())]);
     }
 
     public function update(CustomerRequest $request, Customer $customer): BusinessMasterResource

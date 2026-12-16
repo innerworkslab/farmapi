@@ -118,6 +118,7 @@ class SaleService
     public function confirm(Sale $sale, User $actor): Sale
     {
         return DB::transaction(function () use ($sale, $actor): Sale {
+            Customer::withTrashed()->whereKey($sale->customer_id)->lockForUpdate()->firstOrFail();
             $sale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
             BranchAccess::authorize($actor, (int) $sale->branch_id);
             if ($sale->status === 'confirmed') {
@@ -173,9 +174,13 @@ class SaleService
     public function cancel(Sale $sale, string $reason, User $actor): Sale
     {
         return DB::transaction(function () use ($sale, $reason, $actor): Sale {
+            Customer::withTrashed()->whereKey($sale->customer_id)->lockForUpdate()->firstOrFail();
             $sale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
             BranchAccess::authorize($actor, (int) $sale->branch_id);
-            Customer::query()->whereKey($sale->customer_id)->lockForUpdate()->firstOrFail();
+            if (DB::table('account_settlement_allocations as a')->join('account_settlements as s', 's.id', '=', 'a.account_settlement_id')
+                ->where('s.account_type', 'customer')->where('s.state', 'confirmed')->where('a.target_type', 'invoice')->where('a.target_id', $sale->id)->exists()) {
+                throw ValidationException::withMessages(['sale' => 'Reverse the account settlement before cancelling this sale.']);
+            }
             if ($sale->status !== 'confirmed') {
                 throw ValidationException::withMessages(['sale' => 'Only confirmed sales can be cancelled.']);
             }
@@ -216,9 +221,9 @@ class SaleService
     public function receive(Sale $sale, array $data, User $actor): Sale
     {
         return DB::transaction(function () use ($sale, $data, $actor): Sale {
+            Customer::withTrashed()->whereKey($sale->customer_id)->lockForUpdate()->firstOrFail();
             $sale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
             BranchAccess::authorize($actor, (int) $sale->branch_id);
-            Customer::query()->whereKey($sale->customer_id)->lockForUpdate()->firstOrFail();
             if ($sale->status !== 'confirmed') {
                 throw ValidationException::withMessages(['sale' => 'Receipts can only be applied to confirmed sales.']);
             }

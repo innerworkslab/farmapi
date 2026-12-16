@@ -20,7 +20,7 @@ class SupplierPayableSettlementRequest extends FormRequest
 
         return [
             'purchase_invoice_id' => [
-                'required', 'integer',
+                'sometimes', 'integer',
                 Rule::exists('purchase_invoices', 'id')
                     ->where('supplier_id', $supplier?->id)
                     ->whereIn('status', [PurchaseInvoice::STATUS_OPEN, PurchaseInvoice::STATUS_CONFIRMED]),

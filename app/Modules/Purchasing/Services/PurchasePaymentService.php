@@ -196,6 +196,9 @@ class PurchasePaymentService
     public function reverse(PurchasePayment $payment, string $reason, User $actor): PurchasePayment
     {
         return DB::transaction(function () use ($payment, $reason, $actor) {
+            if (str_starts_with($payment->idempotency_key, 'account-allocation-')) {
+                throw ValidationException::withMessages(['payment' => 'Reverse the account settlement that created this allocation.']);
+            }
             $invoice = PurchaseInvoice::query()->lockForUpdate()->findOrFail($payment->purchase_invoice_id);
             $payment = PurchasePayment::query()->lockForUpdate()->findOrFail($payment->id);
             BranchAccess::authorize($actor, (int) $payment->branch_id);

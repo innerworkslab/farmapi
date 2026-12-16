@@ -147,20 +147,24 @@ class CustomerService extends BusinessMasterService
         $sales = BranchAccess::scope(Sale::query()->where('customer_id', $customer->id)->where('status', 'confirmed'), $actor)
             ->selectRaw('currency_code, SUM(total_amount) as invoice_amount, SUM(paid_amount) as paid_amount')
             ->groupBy('currency_code')->get();
-        $opening = $entries->whereNull('sale_id')->sum(fn (CustomerReceivableEntry $entry): int => Money::minor($entry->amount));
-        $balances = $sales->map(function ($sale) use (&$opening, $sales): array {
-            $initial = $sales->count() === 1 ? $opening : 0;
+        $standalone = $entries->whereNull('sale_id');
+        $opening = $standalone->whereNotIn('entry_type', ['receipt', 'account_settlement_reversal'])->sum(fn (CustomerReceivableEntry $entry): int => Money::minor($entry->amount));
+        $standalonePaid = -$standalone->whereIn('entry_type', ['receipt', 'account_settlement_reversal'])->sum(fn (CustomerReceivableEntry $entry): int => Money::minor($entry->amount));
+        $balances = $sales->map(function ($sale) use (&$opening, &$standalonePaid): array {
+            $initial = $sale->currency_code === 'MMK' ? $opening : 0;
+            $extraPaid = $sale->currency_code === 'MMK' ? $standalonePaid : 0;
             $opening -= $initial;
+            $standalonePaid -= $extraPaid;
             $invoiced = Money::minor((string) $sale->invoice_amount);
             $paid = Money::minor((string) $sale->paid_amount);
 
             return ['currency_code' => $sale->currency_code, 'opening_balance' => Money::decimal($initial),
-                'invoice_amount' => Money::decimal($invoiced), 'paid_amount' => Money::decimal($paid),
-                'outstanding_amount' => Money::decimal($initial + $invoiced - $paid)];
+                'invoice_amount' => Money::decimal($invoiced), 'paid_amount' => Money::decimal($paid + $extraPaid),
+                'outstanding_amount' => Money::decimal($initial + $invoiced - $paid - $extraPaid)];
         })->all();
-        if ($opening !== 0 || $balances === []) {
-            $balances[] = ['currency_code' => null, 'opening_balance' => Money::decimal($opening),
-                'invoice_amount' => '0.00', 'paid_amount' => '0.00', 'outstanding_amount' => Money::decimal($opening)];
+        if ($opening !== 0 || $standalonePaid !== 0 || $balances === []) {
+            $balances[] = ['currency_code' => 'MMK', 'opening_balance' => Money::decimal($opening),
+                'invoice_amount' => '0.00', 'paid_amount' => Money::decimal($standalonePaid), 'outstanding_amount' => Money::decimal($opening - $standalonePaid)];
         }
 
         return [

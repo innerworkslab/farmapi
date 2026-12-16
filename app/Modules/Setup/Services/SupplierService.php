@@ -150,13 +150,19 @@ class SupplierService extends BusinessMasterService
             if (str_starts_with($entry->entry_type, 'invoice_')) {
                 continue;
             }
-            $key = $entry->currency_code ?? 'UNSPECIFIED';
-            $balances[$key] = $bucket($entry->currency_code);
-            $balances[$key]['opening_balance'] += Money::minor($entry->amount);
+            $currency = $entry->currency_code ?? 'MMK';
+            $key = $currency;
+            $balances[$key] = $bucket($currency);
+            if (in_array($entry->entry_type, ['account_settlement', 'account_settlement_reversal'], true)) {
+                $balances[$key]['paid_amount'] -= Money::minor($entry->amount);
+                $balances[$key]['outstanding_amount'] += Money::minor($entry->amount);
+            } else {
+                $balances[$key]['opening_balance'] += Money::minor($entry->amount);
+            }
         }
         foreach ($invoices as $invoice) {
-            $key = $invoice->currency_code ?? 'UNSPECIFIED';
-            $balances[$key] = $bucket($invoice->currency_code);
+            $key = $invoice->currency_code ?? 'MMK';
+            $balances[$key] = $bucket($key);
             $balances[$key]['invoice_amount'] += Money::minor($invoice->total_amount);
             $balances[$key]['outstanding_amount'] += Money::minor($invoice->total_amount);
         }

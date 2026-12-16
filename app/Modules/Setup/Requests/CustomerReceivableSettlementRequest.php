@@ -16,7 +16,7 @@ class CustomerReceivableSettlementRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'sale_id' => ['required', 'integer', Rule::exists('sales', 'id')
+            'sale_id' => ['sometimes', 'integer', Rule::exists('sales', 'id')
                 ->where('customer_id', $this->route('customer')?->id)->where('status', 'confirmed')->whereNull('deleted_at')],
             'cashbook_id' => ['required', 'integer', 'exists:cashbooks,id'],
             'cash_category_id' => ['required', 'integer', 'exists:cash_ledger_categories,id'],

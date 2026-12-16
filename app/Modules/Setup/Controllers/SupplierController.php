@@ -4,6 +4,8 @@ namespace App\Modules\Setup\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Financial\Resources\FinancialRecordResource;
+use App\Modules\Financial\Models\AccountSettlement;
+use App\Modules\Financial\Services\AccountSettlementService;
 use App\Modules\Setup\Models\Supplier;
 use App\Modules\Setup\Requests\SupplierPayableAdjustmentRequest;
 use App\Modules\Setup\Requests\SupplierPayableSettlementRequest;
@@ -49,9 +51,22 @@ class SupplierController extends Controller
         return SupplierPayableInvoiceResource::collection($this->service->outstandingPayableInvoices($supplier, $filters, $request->user()));
     }
 
-    public function settlePayableInvoice(SupplierPayableSettlementRequest $request, Supplier $supplier): FinancialRecordResource
+    public function settlePayableInvoice(SupplierPayableSettlementRequest $request, Supplier $supplier): JsonResponse|FinancialRecordResource
     {
-        return new FinancialRecordResource($this->service->settlePayableInvoice($supplier, $request->validated(), $request->user()));
+        $data = $request->validated();
+        if (isset($data['purchase_invoice_id'])) {
+            return new FinancialRecordResource($this->service->settlePayableInvoice($supplier, $data, $request->user()));
+        }
+
+        return response()->json(['data' => app(AccountSettlementService::class)->create('supplier', $supplier->id, $data, $request->user())]);
+    }
+
+    public function reverseSettlement(Request $request, Supplier $supplier, AccountSettlement $settlement): JsonResponse
+    {
+        abort_unless($settlement->account_type === 'supplier' && (int) $settlement->account_id === (int) $supplier->id, 404);
+        $data = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:1000']]);
+
+        return response()->json(['data' => app(AccountSettlementService::class)->reverse($settlement, $data['reason'], $request->user())]);
     }
 
     public function adjustPayable(SupplierPayableAdjustmentRequest $request, Supplier $supplier): JsonResponse
