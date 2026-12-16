@@ -60,6 +60,7 @@ class CustomerController extends Controller
     public function settleReceivableInvoice(CustomerReceivableSettlementRequest $request, Customer $customer): JsonResponse
     {
         $data = $request->validated();
+        $data['business_date'] = $data['settlement_date'];
         $result = isset($data['sale_id'])
             ? $this->service->settleReceivableInvoice($customer, $data, $request->user())
             : app(AccountSettlementService::class)->create('customer', $customer->id, $data, $request->user());

@@ -45,20 +45,22 @@ class AccountSettlementService
                 throw ValidationException::withMessages(['cash_category_id' => 'An active cash category with the correct direction is required.']);
             }
             $amount = Money::minor((string) $data['amount']);
+            $remark = isset($data['remark']) ? trim($data['remark']) : null;
             $existing = AccountSettlement::query()->where('idempotency_key', $data['idempotency_key'])->first();
             if ($existing) {
                 $transaction = CashbookTransaction::query()->findOrFail($existing->cashbook_transaction_id);
                 if ($existing->account_type !== $type || (int) $existing->account_id !== $accountId
                     || (int) $existing->cashbook_id !== (int) $book->id || Money::minor($existing->amount) !== $amount
                     || (int) $transaction->category_id !== (int) $categoryId
-                    || (isset($data['business_date']) && $existing->business_date->toDateString() !== $data['business_date'])) {
+                    || $existing->business_date->toDateString() !== $data['settlement_date']
+                    || $existing->remark !== $remark) {
                     throw ValidationException::withMessages(['idempotency_key' => 'This key was used for a different settlement.']);
                 }
 
                 return $existing->load('allocations');
             }
             $branch = (int) $book->branch_id;
-            $date = $data['business_date'] ?? $this->controls->businessDate($branch);
+            $date = $data['settlement_date'];
             $offset = 0;
             $targets = $this->targets($type, $accountId, $branch, $currency, $date, $offset);
             $available = max(array_sum(array_column($targets, 'amount')) - $offset, 0);
@@ -67,13 +69,13 @@ class AccountSettlementService
             }
             $settlement = AccountSettlement::query()->create([
                 'account_type' => $type, 'account_id' => $accountId, 'branch_id' => $branch, 'cashbook_id' => $book->id,
-                'currency_code' => $currency, 'amount' => Money::decimal($amount), 'business_date' => $date,
+                'currency_code' => $currency, 'amount' => Money::decimal($amount), 'business_date' => $date, 'remark' => $remark,
                 'idempotency_key' => $data['idempotency_key'], 'state' => 'confirmed', 'created_by_id' => $actor->id,
             ]);
             $cash = $this->cash->postForModule([
                 'cashbook_id' => $book->id, 'category_id' => $categoryId, 'business_date' => $date,
                 'direction' => $type === 'customer' ? 'in' : 'out', 'amount' => Money::decimal($amount),
-                'description' => ucfirst($type).' account settlement #'.$settlement->id,
+                'description' => $remark ?: ucfirst($type).' account settlement #'.$settlement->id,
                 'idempotency_key' => 'account-settlement-'.$settlement->id, 'created_by_id' => $actor->id,
             ], 'account_settlement', $actor);
             $settlement->update(['cashbook_transaction_id' => $cash->id]);
@@ -174,7 +176,8 @@ class AccountSettlementService
                     'confirmed_by_id' => $actor->id, 'confirmed_at' => now(),
                 ]);
             }
-            app(PurchasePayableService::class)->append($invoice, $delta, $reverse ? 'invoice_payment_reversal' : 'invoice_settlement', $key, $actor);
+            app(PurchasePayableService::class)->append($invoice, $delta, $reverse ? 'invoice_payment_reversal' : 'invoice_settlement', $key, $actor,
+                $reverse ? null : $settlement->business_date->toDateString());
         } else {
             SupplierPayableEntry::query()->create([
                 'supplier_id' => $settlement->account_id, 'branch_id' => $settlement->branch_id,

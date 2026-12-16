@@ -228,16 +228,23 @@ class SaleService
                 throw ValidationException::withMessages(['sale' => 'Receipts can only be applied to confirmed sales.']);
             }
             $key = 'sale-receipt-'.$sale->id.'-'.sha1($data['idempotency_key']);
+            $description = isset($data['remark']) ? trim($data['remark']) : 'Receivable payment for '.$sale->sale_number;
             $existing = CustomerReceivableEntry::query()->where('idempotency_key', $key)->first();
             if ($existing) {
                 $cash = CashbookTransaction::query()->findOrFail($existing->cashbook_transaction_id);
-                if ($this->minor($existing->amount) !== -$this->minor($data['amount']) || (int) $cash->cashbook_id !== (int) $data['cashbook_id'] || (int) $cash->category_id !== (int) $data['cash_category_id']) {
+                if ($this->minor($existing->amount) !== -$this->minor($data['amount']) || (int) $cash->cashbook_id !== (int) $data['cashbook_id'] || (int) $cash->category_id !== (int) $data['cash_category_id']
+                    || (isset($data['business_date']) && $cash->business_date->toDateString() !== $data['business_date'])
+                    || (isset($data['remark']) && $cash->description !== $description)) {
                     throw ValidationException::withMessages(['idempotency_key' => 'This receipt key was already used for different receipt data.']);
                 }
 
                 return $this->find($sale, $actor);
             }
             $amountMinor = $this->minor($data['amount']);
+            $date = $data['business_date'] ?? app(FinancialControlService::class)->businessDate((int) $sale->branch_id);
+            if ($date < $sale->sale_date->toDateString()) {
+                throw ValidationException::withMessages(['settlement_date' => 'Settlement cannot precede the sale date.']);
+            }
             $balanceMinor = $this->minor($sale->ar_amount);
             if ($amountMinor <= 0 || $amountMinor > $balanceMinor) {
                 throw ValidationException::withMessages(['amount' => 'Receipt must be positive and cannot exceed the outstanding receivable of '.$sale->ar_amount.'.']);
@@ -248,7 +255,7 @@ class SaleService
             if (! CashLedgerCategory::query()->whereKey($data['cash_category_id'])->where('direction', 'in')->where('status', 'active')->exists()) {
                 throw ValidationException::withMessages(['cash_category_id' => 'An active cash-in category is required.']);
             }
-            $cash = $this->cashbookTransactions->postForModule(['cashbook_id' => $data['cashbook_id'], 'category_id' => $data['cash_category_id'], 'business_date' => app(FinancialControlService::class)->businessDate((int) $sale->branch_id), 'direction' => 'in', 'amount' => $data['amount'], 'description' => 'Receivable payment for '.$sale->sale_number, 'external_reference' => $sale->sale_number.'-RCPT-'.Str::upper(Str::substr(sha1($data['idempotency_key']), 0, 10)), 'idempotency_key' => $key, 'created_by_id' => $sale->created_by_id], 'sale_receipt', $actor);
+            $cash = $this->cashbookTransactions->postForModule(['cashbook_id' => $data['cashbook_id'], 'category_id' => $data['cash_category_id'], 'business_date' => $date, 'direction' => 'in', 'amount' => $data['amount'], 'description' => $description, 'external_reference' => $sale->sale_number.'-RCPT-'.Str::upper(Str::substr(sha1($data['idempotency_key']), 0, 10)), 'idempotency_key' => $key, 'created_by_id' => $sale->created_by_id], 'sale_receipt', $actor);
             CustomerReceivableEntry::query()->create(['customer_id' => $sale->customer_id, 'sale_id' => $sale->id, 'branch_id' => $sale->branch_id, 'cashbook_transaction_id' => $cash->id, 'entry_type' => 'receipt', 'amount' => '-'.$this->money($amountMinor), 'reference' => $cash->reference, 'idempotency_key' => $key, 'created_by_id' => $actor->id, 'business_date' => $cash->business_date]);
             $sale->paid_amount = $this->money($this->minor($sale->paid_amount) + $amountMinor);
             $sale->ar_amount = $this->money($balanceMinor - $amountMinor);

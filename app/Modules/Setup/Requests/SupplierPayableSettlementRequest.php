@@ -27,6 +27,8 @@ class SupplierPayableSettlementRequest extends FormRequest
             ],
             'cashbook_id' => ['required', 'integer', 'exists:cashbooks,id'],
             'amount' => ['required', 'numeric', 'gt:0', 'regex:/^\d{1,16}(?:\.\d{1,2})?$/'],
+            'settlement_date' => ['required', 'date_format:Y-m-d'],
+            'remark' => ['nullable', 'string', 'max:1000'],
             'business_date' => ['sometimes', 'date_format:Y-m-d'],
             'description' => ['sometimes', 'string', 'min:1', 'max:1000'],
             'idempotency_key' => ['required', 'string', 'max:100', 'not_regex:/^purchase-invoice-initial-/'],

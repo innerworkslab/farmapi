@@ -55,6 +55,10 @@ class SupplierController extends Controller
     {
         $data = $request->validated();
         if (isset($data['purchase_invoice_id'])) {
+            $data['business_date'] = $data['settlement_date'];
+            if (isset($data['remark'])) {
+                $data['description'] = $data['remark'];
+            }
             return new FinancialRecordResource($this->service->settlePayableInvoice($supplier, $data, $request->user()));
         }
 

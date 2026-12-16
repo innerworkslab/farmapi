@@ -37,10 +37,16 @@ class SaleApiTest extends TestCase
         $this->postJson('/api/v1/sales/'.$sale.'/confirm')->assertOk();
         $base = '/api/v1/setup/customers/'.$s['customer']->id.'/receivables/settlements';
         $body = ['amount' => '70.00', 'cashbook_id' => $s['cashbook']->id,
-            'cash_category_id' => $s['cashIn']->id, 'idempotency_key' => 'fifo-customer'];
+            'cash_category_id' => $s['cashIn']->id, 'idempotency_key' => 'fifo-customer',
+            'settlement_date' => today()->toDateString(), 'remark' => 'Cash received'];
+        $this->postJson($base, array_diff_key($body, ['settlement_date' => true]))
+            ->assertUnprocessable()->assertJsonValidationErrors('settlement_date');
         $id = $this->postJson($base, $body)->assertOk()->assertJsonPath('data.allocations.0.target_type', 'account')
             ->assertJsonPath('data.allocations.0.amount', '40.00')->assertJsonPath('data.allocations.1.amount', '30.00')->json('data.id');
         $this->postJson($base, $body)->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertDatabaseHas('account_settlements', ['id' => $id, 'business_date' => $body['settlement_date'], 'remark' => 'Cash received']);
+        $this->postJson($base, array_merge($body, ['remark' => 'Changed remark']))
+            ->assertUnprocessable()->assertJsonValidationErrors('idempotency_key');
         $this->assertDatabaseHas('sales', ['id' => $sale, 'ar_amount' => '120.00']);
         $this->assertDatabaseCount('account_settlements', 1);
         $this->postJson($base.'/'.$id.'/reverse', ['reason' => 'Incorrect payment'])->assertOk();
@@ -65,7 +71,8 @@ class SaleApiTest extends TestCase
         $this->getJson($base.'/open-invoices')->assertOk()->assertJsonPath('data.0.sale_id', $sale)
             ->assertJsonPath('data.0.outstanding_amount', '150.00');
         $payment = ['sale_id' => $sale, 'amount' => '150.00', 'cashbook_id' => $s['cashbook']->id,
-            'cash_category_id' => $s['cashIn']->id, 'idempotency_key' => 'customer-settlement-1'];
+            'cash_category_id' => $s['cashIn']->id, 'idempotency_key' => 'customer-settlement-1',
+            'settlement_date' => today()->toDateString(), 'remark' => null];
         $this->postJson($base.'/settlements', $payment)->assertOk()->assertJsonPath('data.ar_amount', '0.00');
         $this->postJson($base.'/settlements', $payment)->assertOk();
         $this->getJson($base.'/open-invoices')->assertOk()->assertJsonCount(0, 'data');

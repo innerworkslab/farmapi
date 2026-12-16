@@ -21,6 +21,8 @@ class CustomerReceivableSettlementRequest extends FormRequest
             'cashbook_id' => ['required', 'integer', 'exists:cashbooks,id'],
             'cash_category_id' => ['required', 'integer', 'exists:cash_ledger_categories,id'],
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
+            'settlement_date' => ['required', 'date_format:Y-m-d'],
+            'remark' => ['nullable', 'string', 'max:1000'],
             'idempotency_key' => ['required', 'string', 'max:100'],
             'currency_code' => ['prohibited'],
         ];
