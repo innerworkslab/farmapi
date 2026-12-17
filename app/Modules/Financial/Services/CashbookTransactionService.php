@@ -24,6 +24,18 @@ class CashbookTransactionService
     }
 
     /** @param array<string, mixed> $data */
+    public function createAndConfirm(array $data, User $actor): CashbookTransaction
+    {
+        return DB::transaction(function () use ($data, $actor): CashbookTransaction {
+            $transaction = $this->createDraft($data, $actor);
+
+            return $transaction->status === CashbookTransaction::STATUS_DRAFT
+                ? $this->confirm($transaction, $actor)
+                : $transaction;
+        });
+    }
+
+    /** @param array<string, mixed> $data */
     public function createDraft(array $data, User $actor): CashbookTransaction
     {
         return DB::transaction(function () use ($data, $actor): CashbookTransaction {

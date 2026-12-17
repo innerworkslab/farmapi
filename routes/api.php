@@ -331,7 +331,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('cashbooks/{cashbook}/daily-summary', [CashbookController::class, 'dailySummary'])->middleware('permission:financial.reports.view');
 
             Route::get('cashbook-transactions', [CashbookTransactionController::class, 'index'])->middleware('permission:financial.transactions.view');
-            Route::post('cashbook-transactions', [CashbookTransactionController::class, 'store'])->middleware('permission:financial.transactions.create');
+            Route::post('cashbook-transactions', [CashbookTransactionController::class, 'store'])->middleware(['permission:financial.transactions.create', 'permission:financial.transactions.confirm']);
             Route::get('cashbook-transactions/{transaction}', [CashbookTransactionController::class, 'show'])->middleware('permission:financial.transactions.view');
             Route::post('cashbook-transactions/{transaction}', [CashbookTransactionController::class, 'update'])->middleware('permission:financial.transactions.update');
             Route::post('cashbook-transactions/{transaction}/confirm', [CashbookTransactionController::class, 'confirm'])->middleware('permission:financial.transactions.confirm');

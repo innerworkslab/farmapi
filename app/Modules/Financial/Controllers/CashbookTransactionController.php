@@ -25,7 +25,7 @@ class CashbookTransactionController extends Controller
 
     public function store(CashbookTransactionRequest $request): CashbookTransactionResource
     {
-        return new CashbookTransactionResource($this->transactions->createDraft($request->validated(), $request->user()));
+        return new CashbookTransactionResource($this->transactions->createAndConfirm($request->validated(), $request->user()));
     }
 
     public function show(CashbookTransaction $transaction, Request $request): CashbookTransactionResource

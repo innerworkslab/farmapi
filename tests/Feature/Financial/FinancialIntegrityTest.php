@@ -11,6 +11,7 @@ use App\Modules\Financial\Models\FinancialBranchSetting;
 use App\Modules\Financial\Models\FinancialPeriod;
 use App\Modules\Financial\Models\FinancialPostingLimit;
 use App\Modules\Financial\Services\CashbookService;
+use App\Modules\Financial\Services\CashbookTransactionService;
 use App\Modules\Financial\Services\DepreciationService;
 use App\Modules\Financial\Services\FinancialControlService;
 use App\Modules\Financial\Services\StaffAdvanceLedgerService;
@@ -65,16 +66,31 @@ class FinancialIntegrityTest extends TestCase
 
     private function draft(string $amount = '10.00', string $direction = 'in', array $extra = []): int
     {
-        return $this->postJson('/api/v1/financial/cashbook-transactions', array_merge([
+        return app(CashbookTransactionService::class)->createDraft(array_merge([
             'cashbook_id' => $this->s['book']->id, 'category_id' => $this->s[$direction]->id, 'direction' => $direction,
             'amount' => $amount, 'business_date' => '2026-10-09', 'description' => 'Finance test',
             'idempotency_key' => (string) Str::ulid(),
-        ], $extra))->assertCreated()->json('data.id');
+        ], $extra), $this->s['user'])->id;
     }
 
     private function confirm(int $id)
     {
         return $this->postJson('/api/v1/financial/cashbook-transactions/'.$id.'/confirm');
+    }
+
+    public function test_direct_cashbook_transaction_is_posted_once_on_creation(): void
+    {
+        $url = '/api/v1/financial/cashbook-transactions';
+        $body = ['cashbook_id' => $this->s['book']->id, 'category_id' => $this->s['in']->id,
+            'direction' => 'in', 'amount' => '25.00', 'business_date' => '2026-10-09',
+            'description' => 'Direct receipt', 'idempotency_key' => 'direct-receipt'];
+        $id = $this->postJson($url, $body)->assertSuccessful()->assertJsonPath('data.status', 'confirmed')->json('data.id');
+        $this->postJson($url, $body)->assertSuccessful()->assertJsonPath('data.id', $id);
+        $this->assertDatabaseCount('cashbook_transactions', 1);
+        $this->assertDatabaseCount('cashbook_ledger_entries', 2);
+        $this->postJson($url, array_merge($body, ['amount' => '1001.00', 'idempotency_key' => 'over-limit']))
+            ->assertUnprocessable()->assertJsonValidationErrors('approval');
+        $this->assertDatabaseMissing('cashbook_transactions', ['idempotency_key' => 'over-limit']);
     }
 
     public function test_cashbook_transactions_list_oldest_first_with_id_tiebreaker(): void
