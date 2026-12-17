@@ -15,6 +15,25 @@ class BusinessMastersTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_financial_account_lists_have_permissions_separate_from_master_data(): void
+    {
+        $user = $this->actingWithPermissions(['setup.customers.view', 'setup.suppliers.view']);
+        $this->getJson('/api/v1/setup/customers')->assertOk();
+        $this->getJson('/api/v1/setup/suppliers')->assertOk();
+        $this->getJson('/api/v1/financial/customer-receivables')->assertForbidden();
+        $this->getJson('/api/v1/financial/supplier-payables')->assertForbidden();
+
+        foreach (['financial.receivables.view', 'financial.payables.view'] as $permission) {
+            Permission::findOrCreate($permission, 'web');
+            $user->givePermissionTo($permission);
+        }
+        $user->revokePermissionTo(['setup.customers.view', 'setup.suppliers.view']);
+        $this->getJson('/api/v1/financial/customer-receivables')->assertOk();
+        $this->getJson('/api/v1/financial/supplier-payables')->assertOk();
+        $this->getJson('/api/v1/setup/customers')->assertForbidden();
+        $this->getJson('/api/v1/setup/suppliers')->assertForbidden();
+    }
+
     public function test_customer_master_crud_status_toggle_and_soft_delete(): void
     {
         $this->actingWithPermissions($this->permissionsFor('customers'));
@@ -219,7 +238,7 @@ class BusinessMastersTest extends TestCase
 
     public function test_supplier_types_are_multi_select_and_opening_balance_posts_to_currency_scoped_ap(): void
     {
-        $this->actingWithPermissions($this->permissionsFor('suppliers'));
+        $this->actingWithPermissions(array_merge($this->permissionsFor('suppliers'), ['financial.payables.view', 'financial.payables.adjust']));
         $branch = Branch::query()->create(['code' => 'BR-SUP-OPEN', 'name' => 'Supplier Branch', 'status' => 'active']);
         auth()->user()->branches()->attach($branch->id);
 
@@ -251,22 +270,22 @@ class BusinessMastersTest extends TestCase
         ])->assertOk()->assertJsonPath('data.types', ['food', 'medicine']);
         $this->getJson('/api/v1/setup/suppliers?type=medicine')->assertOk()->assertJsonPath('data.0.id', $supplier);
 
-        $this->getJson("/api/v1/setup/suppliers/{$supplier}/payables")
+        $this->getJson("/api/v1/financial/supplier-payables/{$supplier}")
             ->assertOk()
             ->assertJsonPath('data.balances.0.currency_code', 'MMK')
             ->assertJsonPath('data.balances.0.opening_balance', '125.50')
             ->assertJsonPath('data.balances.0.outstanding_amount', '125.50');
 
         $adjustment = ['branch_id' => $branch->id, 'currency_code' => 'MMK', 'amount' => '-25.00', 'reason' => 'Correct opening balance', 'idempotency_key' => 'sup-open-adjust-1'];
-        $this->postJson("/api/v1/setup/suppliers/{$supplier}/payables/adjustments", $adjustment)->assertCreated()->assertJsonPath('data.entry_type', 'adjustment');
-        $this->postJson("/api/v1/setup/suppliers/{$supplier}/payables/adjustments", $adjustment)->assertCreated();
-        $this->getJson("/api/v1/setup/suppliers/{$supplier}/payables")
+        $this->postJson("/api/v1/financial/supplier-payables/{$supplier}/adjustments", $adjustment)->assertCreated()->assertJsonPath('data.entry_type', 'adjustment');
+        $this->postJson("/api/v1/financial/supplier-payables/{$supplier}/adjustments", $adjustment)->assertCreated();
+        $this->getJson("/api/v1/financial/supplier-payables/{$supplier}")
             ->assertJsonPath('data.balances.0.outstanding_amount', '100.50');
     }
 
     public function test_customer_opening_balance_is_posted_as_current_date_receivable(): void
     {
-        $this->actingWithPermissions($this->permissionsFor('customers'));
+        $this->actingWithPermissions(array_merge($this->permissionsFor('customers'), ['financial.receivables.view', 'financial.receivables.adjust']));
         $branch = Branch::query()->create(['code' => 'BR-CUS-OPEN', 'name' => 'Customer Branch', 'status' => 'active']);
         auth()->user()->branches()->attach($branch->id);
         $id = $this->postJson('/api/v1/setup/customers', [
@@ -281,8 +300,8 @@ class BusinessMastersTest extends TestCase
         $this->assertDatabaseCount('customer_receivable_entries', 1);
 
         $adjustment = ['branch_id' => $branch->id, 'amount' => '-50.00', 'reason' => 'Correct opening balance', 'idempotency_key' => 'cus-open-adjust-1'];
-        $this->postJson("/api/v1/setup/customers/{$id}/receivables/adjustments", $adjustment)->assertCreated()->assertJsonPath('data.entry_type', 'adjustment');
-        $this->postJson("/api/v1/setup/customers/{$id}/receivables/adjustments", $adjustment)->assertCreated();
+        $this->postJson("/api/v1/financial/customer-receivables/{$id}/adjustments", $adjustment)->assertCreated()->assertJsonPath('data.entry_type', 'adjustment');
+        $this->postJson("/api/v1/financial/customer-receivables/{$id}/adjustments", $adjustment)->assertCreated();
         $this->assertDatabaseCount('customer_receivable_entries', 2);
 
         $foreignBranch = Branch::query()->create(['code' => 'BR-CUS-FOREIGN', 'name' => 'Other Customer Branch', 'status' => 'active']);
@@ -292,7 +311,7 @@ class BusinessMastersTest extends TestCase
             'idempotency_key' => 'cus-open-adjust-foreign', 'business_date' => today(),
         ]);
 
-        $this->getJson("/api/v1/setup/customers/{$id}/receivables")
+        $this->getJson("/api/v1/financial/customer-receivables/{$id}")
             ->assertOk()
             ->assertJsonPath('data.customer_id', $id)
             ->assertJsonPath('data.outstanding_balance', '200.00')
@@ -303,7 +322,7 @@ class BusinessMastersTest extends TestCase
 
     public function test_customer_list_calculates_credit_from_accessible_receivable_entries(): void
     {
-        $user = $this->actingWithPermissions($this->permissionsFor('customers'));
+        $user = $this->actingWithPermissions(array_merge($this->permissionsFor('customers'), ['financial.receivables.view']));
         $branch = Branch::query()->create(['code' => 'BR-CREDIT', 'name' => 'Credit Branch', 'status' => 'active']);
         $other = Branch::query()->create(['code' => 'BR-OTHER', 'name' => 'Other Branch', 'status' => 'active']);
         $user->branches()->attach($branch->id);
@@ -318,7 +337,7 @@ class BusinessMastersTest extends TestCase
             ]);
         }
 
-        $this->getJson('/api/v1/setup/customers?search=Credit')
+        $this->getJson('/api/v1/financial/customer-receivables?search=Credit')
             ->assertOk()
             ->assertJsonPath('data.0.total_credit', '199.75')
             ->assertJsonPath('data.0.available_credit', '800.25')

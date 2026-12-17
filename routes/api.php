@@ -9,6 +9,8 @@ use App\Modules\Farms\Controllers\FarmReportController;
 use App\Modules\Farms\Controllers\FeedingController;
 use App\Modules\Financial\Controllers\AssetCategoryController;
 use App\Modules\Financial\Controllers\CashbookController;
+use App\Modules\Financial\Controllers\CustomerReceivableController;
+use App\Modules\Financial\Controllers\SupplierPayableController;
 use App\Modules\Financial\Controllers\CashbookReportController;
 use App\Modules\Financial\Controllers\CashbookTransactionController;
 use App\Modules\Financial\Controllers\CashbookTransferController;
@@ -114,11 +116,6 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('customers', [CustomerController::class, 'index'])->middleware('permission:setup.customers.view');
             Route::post('customers', [CustomerController::class, 'store'])->middleware('permission:setup.customers.create');
-            Route::get('customers/{customer}/receivables', [CustomerController::class, 'receivables'])->middleware('permission:setup.customers.view');
-            Route::get('customers/{customer}/receivables/open-invoices', [CustomerController::class, 'outstandingReceivableInvoices'])->middleware('permission:sales.view');
-            Route::post('customers/{customer}/receivables/settlements', [CustomerController::class, 'settleReceivableInvoice'])->middleware(['permission:sales.manage', FinancialSecurityAudit::class]);
-            Route::post('customers/{customer}/receivables/settlements/{settlement}/reverse', [CustomerController::class, 'reverseSettlement'])->middleware(['permission:sales.manage', FinancialSecurityAudit::class]);
-            Route::post('customers/{customer}/receivables/adjustments', [CustomerController::class, 'adjustReceivable'])->middleware('permission:setup.customers.update');
             Route::get('customers/{customer}', [CustomerController::class, 'show'])->middleware('permission:setup.customers.view');
             Route::post('customers/{customer}', [CustomerController::class, 'update'])->middleware('permission:setup.customers.update');
             Route::post('customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])->middleware('permission:setup.customers.update');
@@ -126,12 +123,7 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('suppliers', [SupplierController::class, 'index'])->middleware('permission:setup.suppliers.view');
             Route::post('suppliers', [SupplierController::class, 'store'])->middleware('permission:setup.suppliers.create');
-            Route::post('suppliers/{supplier}/payables/adjustments', [SupplierController::class, 'adjustPayable'])->middleware('permission:setup.suppliers.update');
-            Route::get('suppliers/{supplier}/payables/open-invoices', [SupplierController::class, 'outstandingPayableInvoices'])->middleware('permission:purchasing.payments.view');
-            Route::post('suppliers/{supplier}/payables/settlements', [SupplierController::class, 'settlePayableInvoice'])->middleware(['permission:purchasing.payments.create', FinancialSecurityAudit::class]);
-            Route::post('suppliers/{supplier}/payables/settlements/{settlement}/reverse', [SupplierController::class, 'reverseSettlement'])->middleware(['permission:purchasing.payments.reverse', FinancialSecurityAudit::class]);
             Route::get('suppliers/{supplier}', [SupplierController::class, 'show'])->middleware('permission:setup.suppliers.view');
-            Route::get('suppliers/{supplier}/payables', [SupplierController::class, 'payables'])->middleware('permission:setup.suppliers.view');
             Route::post('suppliers/{supplier}', [SupplierController::class, 'update'])->middleware('permission:setup.suppliers.update');
             Route::post('suppliers/{supplier}/toggle-status', [SupplierController::class, 'toggleStatus'])->middleware('permission:setup.suppliers.update');
             Route::delete('suppliers/{supplier}', [SupplierController::class, 'destroy'])->middleware('permission:setup.suppliers.delete');
@@ -255,6 +247,21 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::prefix('financial')->middleware(FinancialSecurityAudit::class)->group(function (): void {
+
+            Route::get('customer-receivables', [CustomerReceivableController::class, 'index'])->middleware('permission:financial.receivables.view');
+            Route::get('customer-receivables/{customer}', [CustomerReceivableController::class, 'receivables'])->middleware('permission:financial.receivables.view');
+            Route::get('customer-receivables/{customer}/open-invoices', [CustomerReceivableController::class, 'outstandingReceivableInvoices'])->middleware('permission:financial.receivables.view');
+            Route::post('customer-receivables/{customer}/settlements', [CustomerReceivableController::class, 'settleReceivableInvoice'])->middleware('permission:financial.receivables.settle');
+            Route::post('customer-receivables/{customer}/settlements/{settlement}/reverse', [CustomerReceivableController::class, 'reverseSettlement'])->middleware('permission:financial.receivables.reverse');
+            Route::post('customer-receivables/{customer}/adjustments', [CustomerReceivableController::class, 'adjustReceivable'])->middleware('permission:financial.receivables.adjust');
+
+            Route::get('supplier-payables', [SupplierPayableController::class, 'index'])->middleware('permission:financial.payables.view');
+            Route::get('supplier-payables/{supplier}', [SupplierPayableController::class, 'payables'])->middleware('permission:financial.payables.view');
+            Route::get('supplier-payables/{supplier}/open-invoices', [SupplierPayableController::class, 'outstandingPayableInvoices'])->middleware('permission:financial.payables.view');
+            Route::post('supplier-payables/{supplier}/settlements', [SupplierPayableController::class, 'settlePayableInvoice'])->middleware('permission:financial.payables.settle');
+            Route::post('supplier-payables/{supplier}/settlements/{settlement}/reverse', [SupplierPayableController::class, 'reverseSettlement'])->middleware('permission:financial.payables.reverse');
+            Route::post('supplier-payables/{supplier}/adjustments', [SupplierPayableController::class, 'adjustPayable'])->middleware('permission:financial.payables.adjust');
+
             Route::post('cashbook-ledger-entries/{entry}/classify', [FinancialIntegrityController::class, 'classify'])->middleware('permission:financial.reports.classify');
             Route::get('cashbook-transfers', [CashbookTransferController::class, 'index'])->middleware('permission:financial.transfers.view');
             Route::post('cashbook-transfers', [CashbookTransferController::class, 'store'])->middleware('permission:financial.transfers.create');

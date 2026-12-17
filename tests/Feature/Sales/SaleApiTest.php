@@ -35,7 +35,7 @@ class SaleApiTest extends TestCase
         ]);
         $sale = $this->postJson('/api/v1/sales', $this->payload($s))->assertCreated()->json('data.id');
         $this->postJson('/api/v1/sales/'.$sale.'/confirm')->assertOk();
-        $base = '/api/v1/setup/customers/'.$s['customer']->id.'/receivables/settlements';
+        $base = '/api/v1/financial/customer-receivables/'.$s['customer']->id.'/settlements';
         $body = ['amount' => '70.00', 'cashbook_id' => $s['cashbook']->id,
             'cash_category_id' => $s['cashIn']->id, 'idempotency_key' => 'fifo-customer',
             'settlement_date' => today()->toDateString(), 'remark' => 'Cash received'];
@@ -65,7 +65,7 @@ class SaleApiTest extends TestCase
         }
         $sale = $this->postJson('/api/v1/sales', $this->payload($s))->assertCreated()->json('data.id');
         $this->postJson('/api/v1/sales/'.$sale.'/confirm')->assertOk();
-        $base = '/api/v1/setup/customers/'.$s['customer']->id.'/receivables';
+        $base = '/api/v1/financial/customer-receivables/'.$s['customer']->id;
         $this->getJson($base)->assertOk()->assertJsonPath('data.balances.0.invoice_amount', '180.00')
             ->assertJsonPath('data.balances.0.paid_amount', '30.00')->assertJsonPath('data.outstanding_balance', '150.00');
         $this->getJson($base.'/open-invoices')->assertOk()->assertJsonPath('data.0.sale_id', $sale)
@@ -133,11 +133,11 @@ class SaleApiTest extends TestCase
     /** @return array<string, mixed> */
     private function fixture(): array
     {
-        foreach (['sales.view', 'sales.manage', 'sales.backdate'] as $permission) {
+        foreach (['sales.view', 'sales.manage', 'sales.backdate', 'financial.receivables.view', 'financial.receivables.settle', 'financial.receivables.adjust', 'financial.receivables.reverse'] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
         $user = User::factory()->create(['account_status' => 'active']);
-        $user->givePermissionTo(['sales.view', 'sales.manage']);
+        $user->givePermissionTo(['sales.view', 'sales.manage', 'financial.receivables.view', 'financial.receivables.settle', 'financial.receivables.adjust', 'financial.receivables.reverse']);
         Sanctum::actingAs($user);
 
         $branch = Branch::query()->create(['code' => 'BR-SALE', 'name' => 'Sale Branch', 'status' => 'active']);

@@ -27,6 +27,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             MyanmarGeographySeeder::class,
             DemoAuthSeeder::class,
+            FinancialAccountPermissionsSeeder::class,
             AnimalClassificationPermissionsSeeder::class,
             AnimalClassificationSeeder::class,
             DemoFinancialCategoryPermissionsSeeder::class,

@@ -196,9 +196,9 @@ class FinancialIntegrityTest extends TestCase
         $this->postJson($url, ['cashbook_id' => $other->id, 'amount' => 1, 'idempotency_key' => 'wrong-book'])->assertUnprocessable()->assertJsonValidationErrors('cashbook_id');
         $entries = \App\Modules\Setup\Models\SupplierPayableEntry::get();
         $this->assertSame(7000, $entries->sum(fn ($entry) => \App\Modules\Financial\Support\Money::minor($entry->amount)));
-        Permission::findOrCreate('setup.suppliers.view', 'web');
-        $this->s['user']->givePermissionTo('setup.suppliers.view');
-        $this->getJson('/api/v1/setup/suppliers/'.$body['supplier_id'].'/payables')->assertOk()->assertJsonPath('data.balances.0.outstanding_amount', '70.00');
+        Permission::findOrCreate('financial.payables.view', 'web');
+        $this->s['user']->givePermissionTo('financial.payables.view');
+        $this->getJson('/api/v1/financial/supplier-payables/'.$body['supplier_id'])->assertOk()->assertJsonPath('data.balances.0.outstanding_amount', '70.00');
         $this->getJson('/api/v1/financial/reconciliation')->assertOk()->assertJsonPath('data.passed', true);
     }
 
