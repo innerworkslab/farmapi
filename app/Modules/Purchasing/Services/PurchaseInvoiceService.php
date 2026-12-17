@@ -66,7 +66,6 @@ class PurchaseInvoiceService
             $this->replaceLines($invoice, $data['lines'], $actor);
             $this->recalculate($invoice);
             app(PurchasePaymentService::class)->syncInitial($invoice, $data, $actor);
-            app(PurchasePayableService::class)->sync($invoice, $actor);
 
             return $invoice->refresh()->load(['supplier', 'lines.item', 'payments']);
         });
@@ -105,7 +104,6 @@ class PurchaseInvoiceService
             }
             $this->recalculate($invoice);
             app(PurchasePaymentService::class)->syncInitial($invoice, $data, $actor);
-            app(PurchasePayableService::class)->sync($invoice, $actor);
 
             return $invoice->refresh()->load(['supplier', 'lines.item', 'payments']);
         });
@@ -143,6 +141,14 @@ class PurchaseInvoiceService
         return DB::transaction(function () use ($invoice, $cashbookId, $actor): PurchaseInvoice {
             $invoice = PurchaseInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
             $this->authorizeAccess($invoice, $actor);
+            if ($invoice->status === PurchaseInvoice::STATUS_CONFIRMED) {
+                $initial = $invoice->payments()->where('idempotency_key', PurchasePaymentService::initialKey($invoice->id))->where('state', 'confirmed')->first();
+                if ($initial && (int) $initial->cashbook_id !== $cashbookId) {
+                    throw ValidationException::withMessages(['cashbook_id' => 'This invoice was already confirmed using another cashbook.']);
+                }
+
+                return $invoice->load(['supplier', 'lines.item', 'payments']);
+            }
             if ($invoice->status !== PurchaseInvoice::STATUS_OPEN) {
                 throw ValidationException::withMessages(['invoice' => 'Only open purchases can be confirmed with an initial payment.']);
             }

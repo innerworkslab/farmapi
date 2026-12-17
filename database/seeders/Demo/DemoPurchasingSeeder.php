@@ -51,7 +51,7 @@ class DemoPurchasingSeeder extends Seeder
                 'invoice_date' => now()->toDateString(),
                 'supplier_id' => $supplier->id,
                 'branch_id' => $branch->id,
-                'cashbook_id' => self::cashbookForBranch($branch->id)->id, 'paid_amount' => 0,
+                'paid_amount' => 0,
                 'notes' => 'Demo feed purchase for purchase-to-inventory ledger testing.',
                 'lines' => [[
                     'category' => 'food',
@@ -68,6 +68,10 @@ class DemoPurchasingSeeder extends Seeder
                     'tax_rate' => 0,
                 ]],
             ], $actor);
+        }
+
+        if ($invoice->status === PurchaseInvoice::STATUS_OPEN) {
+            $invoice = $invoiceService->confirm($invoice, self::cashbookForBranch($branch->id)->id, $actor);
         }
 
         $receipt = $receiptService->create([
@@ -111,7 +115,7 @@ class DemoPurchasingSeeder extends Seeder
                 'invoice_date' => now()->toDateString(),
                 'supplier_id' => $supplier->id,
                 'branch_id' => $branch->id,
-                'cashbook_id' => self::cashbookForBranch($branch->id)->id, 'paid_amount' => 0,
+                'paid_amount' => 0,
                 'notes' => 'Demo medicine purchase for purchase-to-inventory ledger testing.',
                 'lines' => [[
                     'category' => 'medicine',
@@ -126,6 +130,10 @@ class DemoPurchasingSeeder extends Seeder
                     'tax_rate' => 0,
                 ]],
             ], $actor);
+        }
+
+        if ($invoice->status === PurchaseInvoice::STATUS_OPEN) {
+            $invoice = $invoiceService->confirm($invoice, self::cashbookForBranch($branch->id)->id, $actor);
         }
 
         $receipt = $receiptService->create([

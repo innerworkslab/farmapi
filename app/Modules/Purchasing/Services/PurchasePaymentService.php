@@ -39,25 +39,26 @@ class PurchasePaymentService
             if ((int) $existing->branch_id !== (int) $invoice->branch_id || $existing->currency_code !== 'MMK') {
                 throw ValidationException::withMessages(['paid_amount' => 'Initial payment details do not match this purchase.']);
             }
-            if ($existing->state !== 'draft') {
+            if (! in_array($existing->state, ['draft', 'cancelled'], true)) {
                 throw ValidationException::withMessages(['paid_amount' => 'The purchase payment has already been confirmed.']);
             }
         }
-        $amount = Money::minor($data['paid_amount'] ?? $existing?->amount ?? 0);
+        $amount = Money::minor($data['paid_amount'] ?? ($existing?->state === 'draft' ? $existing->amount : 0));
         if ($amount < 0 || $amount > Money::minor($invoice->total_amount)) {
             throw ValidationException::withMessages(['paid_amount' => 'Paid amount must be between zero and the purchase total.']);
-        }
-        $category = CashLedgerCategory::where('normalized_name', 'purchases')->where('direction', 'out')->where('status', 'active')->first();
-        if (! $category) {
-            throw ValidationException::withMessages(['paid_amount' => 'Configure the active Purchases cash-out category.']);
         }
         if ($amount === 0) {
             if ($existing?->state === 'draft') {
                 $existing->update(['state' => 'cancelled']);
             }
-            $invoice->status = PurchaseInvoice::STATUS_CONFIRMED;
+            $invoice->status = PurchaseInvoice::STATUS_OPEN;
             $invoice->save();
             return;
+        }
+
+        $category = CashLedgerCategory::where('normalized_name', 'purchases')->where('direction', 'out')->where('status', 'active')->first();
+        if (! $category) {
+            throw ValidationException::withMessages(['paid_amount' => 'Configure the active Purchases cash-out category.']);
         }
 
         $invoice->status = PurchaseInvoice::STATUS_OPEN;
@@ -71,23 +72,26 @@ class PurchasePaymentService
         ]);
     }
 
-    public function confirmInitial(PurchaseInvoice $invoice, int $cashbookId, User $actor): PurchasePayment
+    public function confirmInitial(PurchaseInvoice $invoice, int $cashbookId, User $actor): ?PurchasePayment
     {
         $payment = PurchasePayment::query()->where('purchase_invoice_id', $invoice->id)
             ->where('idempotency_key', self::initialKey($invoice->id))->lockForUpdate()->first();
-        if (! $payment || $payment->state !== 'draft' || Money::minor($payment->amount) <= 0) {
-            throw ValidationException::withMessages(['invoice' => 'Only purchases with an unpaid initial amount can be confirmed with a cashbook.']);
-        }
-        abort_unless($actor->can('purchasing.payments.create'), 403, 'You cannot post purchase payments.');
         $book = Cashbook::query()->find($cashbookId);
         if (! $book || $book->status !== 'active' || (int) $book->branch_id !== (int) $invoice->branch_id || $book->currency_code !== 'MMK') {
             throw ValidationException::withMessages(['cashbook_id' => 'Select an active MMK cashbook in the purchase branch.']);
         }
         app(CashbookService::class)->find($book, $actor);
+        if (! $payment || $payment->state === 'cancelled') {
+            return null;
+        }
+        if ($payment->state !== 'draft' || Money::minor($payment->amount) <= 0) {
+            throw ValidationException::withMessages(['invoice' => 'Invalid initial purchase payment state.']);
+        }
+        abort_unless($actor->can('purchasing.payments.create'), 403, 'You cannot post purchase payments.');
         $payment->cashbook_id = $book->id;
         $payment->save();
 
-        return $this->confirm($payment, $actor);
+        return $this->confirm($payment, $actor, true);
     }
 
     public function create(PurchaseInvoice $invoice, array $data, User $actor): PurchasePayment
@@ -95,6 +99,9 @@ class PurchasePaymentService
         return DB::transaction(function () use ($invoice, $data, $actor) {
             $invoice = PurchaseInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
             BranchAccess::authorize($actor, (int) $invoice->branch_id);
+            if ($invoice->status !== PurchaseInvoice::STATUS_CONFIRMED) {
+                throw ValidationException::withMessages(['purchase_invoice_id' => 'Confirm the invoice before recording another payment.']);
+            }
             $original = PurchasePayment::where('purchase_invoice_id', $invoice->id)->where('idempotency_key', self::initialKey($invoice->id))->first();
             if ($original?->state === 'draft') {
                 throw ValidationException::withMessages(['purchase_invoice_id' => 'Confirm the purchase initial payment before recording another settlement.']);
@@ -152,9 +159,9 @@ class PurchasePaymentService
         });
     }
 
-    public function confirm(PurchasePayment $payment, User $actor): PurchasePayment
+    public function confirm(PurchasePayment $payment, User $actor, bool $initialInvoiceConfirmation = false): PurchasePayment
     {
-        return DB::transaction(function () use ($payment, $actor) {
+        return DB::transaction(function () use ($payment, $actor, $initialInvoiceConfirmation) {
             // Same invoice-first order as create/edit prevents payments racing invoice changes.
             $invoice = PurchaseInvoice::query()->lockForUpdate()->findOrFail($payment->purchase_invoice_id);
             $payment = PurchasePayment::query()->lockForUpdate()->findOrFail($payment->id);
@@ -164,6 +171,9 @@ class PurchasePaymentService
             }
             if ($payment->state !== 'draft') {
                 throw ValidationException::withMessages(['payment' => 'Only draft payments can be confirmed.']);
+            }
+            if ($payment->idempotency_key === self::initialKey($invoice->id) && ! $initialInvoiceConfirmation) {
+                throw ValidationException::withMessages(['payment' => 'Confirm the purchase invoice to post its initial payment.']);
             }
             $this->assertInvoice($invoice, Money::minor($payment->amount));
             if ($payment->business_date->lt($invoice->invoice_date)) {
@@ -222,6 +232,9 @@ class PurchasePaymentService
             PurchaseInvoice::query()->lockForUpdate()->findOrFail($payment->purchase_invoice_id);
             $payment = PurchasePayment::query()->lockForUpdate()->findOrFail($payment->id);
             BranchAccess::authorize($actor, (int) $payment->branch_id);
+            if ($payment->idempotency_key === self::initialKey((int) $payment->purchase_invoice_id)) {
+                throw ValidationException::withMessages(['payment' => 'Update or cancel the purchase invoice to change its initial payment.']);
+            }
             if ($payment->state !== 'draft') {
                 throw ValidationException::withMessages(['payment' => 'Only draft payments can be cancelled.']);
             }

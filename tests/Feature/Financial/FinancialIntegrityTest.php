@@ -45,6 +45,7 @@ class FinancialIntegrityTest extends TestCase
             'financial.categories.update', 'financial.cashbooks.create', 'financial.depreciations.create', 'financial.depreciations.activate',
             'financial.depreciations.post', 'financial.depreciations.reverse', 'purchasing.invoices.update', 'purchasing.invoices.cancel',
             'purchasing.invoices.create', 'purchasing.invoices.view',
+            'purchasing.invoices.confirm', 'purchasing.payments.create', 'purchasing.payments.reverse',
         ]);
         foreach ($permissions as $permission) {
             Permission::findOrCreate($permission, 'web');
@@ -189,36 +190,45 @@ class FinancialIntegrityTest extends TestCase
         $this->postJson('/api/v1/financial/periods/'.$this->s['period']->id.'/reopen', ['reason' => 'Unauthorized correction'])->assertForbidden();
     }
 
-    public function test_purchase_create_posts_cash_and_records_only_the_unpaid_payable(): void
+    public function test_purchase_confirmation_posts_cash_and_records_only_the_unpaid_payable(): void
     {
         $body = $this->purchaseWithInitialPayment('40.00');
         $response = $this->postJson('/api/v1/purchasing/invoices', $body)->assertCreated()
-            ->assertJsonPath('data.paid_amount', '40.00')->assertJsonPath('data.outstanding_amount', '60.00')
-            ->assertJsonPath('data.cashbook_id', $this->s['book']->id)->assertJsonPath('data.payments.0.state', 'confirmed');
+            ->assertJsonPath('data.status', 'open')->assertJsonPath('data.pending_paid_amount', '40.00')
+            ->assertJsonPath('data.payments.0.state', 'draft');
         $id = $response->json('data.id');
+        $this->assertDatabaseCount('cashbook_transactions', 0);
+        $this->assertDatabaseCount('supplier_payable_entries', 0);
+        $url = '/api/v1/purchasing/invoices/'.$id.'/confirm';
+        $this->postJson($url, ['cashbook_id' => $this->s['book']->id])->assertOk()
+            ->assertJsonPath('data.status', 'confirmed')->assertJsonPath('data.posted_paid_amount', '40.00')
+            ->assertJsonPath('data.outstanding_amount', '60.00')->assertJsonPath('data.payments.0.state', 'confirmed');
+        $this->postJson($url, ['cashbook_id' => $this->s['book']->id])->assertOk();
         $this->assertDatabaseCount('cashbook_transactions', 1);
         $this->assertDatabaseHas('cashbook_ledger_entries', ['direction' => 'out', 'amount' => '40.00', 'running_balance' => '960.00']);
         $this->assertDatabaseHas('supplier_payable_entries', ['entry_type' => 'invoice_payable', 'amount' => '60.00', 'reference' => $response->json('data.invoice_number')]);
-        $this->postJson('/api/v1/purchasing/invoices/'.$id.'/confirm')->assertNotFound();
         $this->postJson('/api/v1/purchasing/invoices/'.$id, $body)->assertUnprocessable();
     }
 
-    public function test_zero_paid_purchase_retains_cashbook_and_settles_immediately_using_that_book(): void
+    public function test_zero_paid_purchase_confirms_without_cash_outflow(): void
     {
         $body = $this->purchaseWithInitialPayment('0');
         $response = $this->postJson('/api/v1/purchasing/invoices', $body)->assertCreated()
-            ->assertJsonPath('data.cashbook_id', $this->s['book']->id)->assertJsonPath('data.paid_amount', '0.00')->assertJsonPath('data.outstanding_amount', '100.00');
+            ->assertJsonPath('data.status', 'open')->assertJsonPath('data.paid_amount', '0.00');
         $id = $response->json('data.id');
+        $this->postJson('/api/v1/purchasing/invoices/'.$id.'/confirm', ['cashbook_id' => $this->s['book']->id])
+            ->assertOk()->assertJsonPath('data.status', 'confirmed')->assertJsonPath('data.outstanding_amount', '100.00');
         $this->assertDatabaseCount('cashbook_transactions', 0);
         $this->assertDatabaseHas('supplier_payable_entries', ['entry_type' => 'invoice_payable', 'amount' => '100.00']);
         $url = '/api/v1/purchasing/invoices/'.$id.'/payments';
-        $payment = ['amount' => '30.00', 'idempotency_key' => 'settle-1'];
+        $payment = ['cashbook_id' => $this->s['book']->id, 'amount' => '30.00', 'idempotency_key' => 'settle-1'];
         $paid = $this->postJson($url, $payment)->assertCreated()->assertJsonPath('data.state', 'confirmed')->assertJsonPath('data.cashbook_id', $this->s['book']->id)->json('data.id');
         $this->postJson($url, $payment)->assertCreated()->assertJsonPath('data.id', $paid);
         $this->assertDatabaseCount('cashbook_transactions', 1);
         $this->getJson('/api/v1/purchasing/invoices/'.$id)->assertOk()->assertJsonPath('data.paid_amount', '30.00')->assertJsonPath('data.outstanding_amount', '70.00');
         $this->postJson($url, ['amount' => '71.00', 'idempotency_key' => 'overpay'])->assertUnprocessable();
         $other = app(CashbookService::class)->create(['branch_id' => $this->s['branch']->id, 'name' => 'Other', 'type' => 'cash', 'currency_code' => 'MMK', 'opening_balance' => 0, 'effective_date' => '2026-01-01'], $this->s['user']);
+        $other->update(['status' => 'inactive']);
         $this->postJson($url, ['cashbook_id' => $other->id, 'amount' => 1, 'idempotency_key' => 'wrong-book'])->assertUnprocessable()->assertJsonValidationErrors('cashbook_id');
         $entries = \App\Modules\Setup\Models\SupplierPayableEntry::get();
         $this->assertSame(7000, $entries->sum(fn ($entry) => \App\Modules\Financial\Support\Money::minor($entry->amount)));
@@ -231,18 +241,18 @@ class FinancialIntegrityTest extends TestCase
     public function test_purchase_cash_failure_and_invalid_payment_roll_back_all_records(): void
     {
         $body = $this->purchaseWithInitialPayment();
-        foreach ([['cashbook_id' => null, 'paid_amount' => 0], ['paid_amount' => -1], ['paid_amount' => 101], ['paid_amount' => '1.001']] as $bad) {
+        foreach ([['cashbook_id' => $this->s['book']->id], ['paid_amount' => -1], ['paid_amount' => 101], ['paid_amount' => '1.001']] as $bad) {
             $this->postJson('/api/v1/purchasing/invoices', array_replace($body, $bad))->assertUnprocessable();
         }
+        $id = $this->postJson('/api/v1/purchasing/invoices', $body)->assertCreated()->json('data.id');
+        $url = '/api/v1/purchasing/invoices/'.$id.'/confirm';
         FinancialPeriod::whereKey($this->s['period']->id)->update(['state' => 'closed']);
-        $this->postJson('/api/v1/purchasing/invoices', $body)->assertUnprocessable();
+        $this->postJson($url, ['cashbook_id' => $this->s['book']->id])->assertUnprocessable();
         FinancialPeriod::whereKey($this->s['period']->id)->update(['state' => 'open']);
-        $body['lines'][0]['unit_price'] = 1000;
-        $body['paid_amount'] = 1200;
-        FinancialPostingLimit::whereKey($this->s['limit']->id)->update(['maximum_amount' => 5000]);
-        $this->postJson('/api/v1/purchasing/invoices', $body)->assertUnprocessable();
-        $this->assertDatabaseCount('purchase_invoices', 0);
-        $this->assertDatabaseCount('purchase_payments', 0);
+        FinancialPostingLimit::whereKey($this->s['limit']->id)->update(['maximum_amount' => 10]);
+        $this->postJson($url, ['cashbook_id' => $this->s['book']->id])->assertUnprocessable();
+        $this->assertDatabaseHas('purchase_invoices', ['id' => $id, 'status' => 'open']);
+        $this->assertDatabaseHas('purchase_payments', ['purchase_invoice_id' => $id, 'state' => 'draft', 'cashbook_id' => null]);
         $this->assertDatabaseCount('supplier_payable_entries', 0);
         $this->assertDatabaseCount('cashbook_transactions', 0);
         $this->assertDatabaseCount('cashbook_ledger_entries', 1);
@@ -251,10 +261,12 @@ class FinancialIntegrityTest extends TestCase
     public function test_fully_paid_purchase_has_no_payable_until_reversal_and_cancellation_clears_it(): void
     {
         $body = $this->purchaseWithInitialPayment('100');
-        $response = $this->postJson('/api/v1/purchasing/invoices', $body)->assertCreated()->assertJsonPath('data.outstanding_amount', '0.00');
+        $response = $this->postJson('/api/v1/purchasing/invoices', $body)->assertCreated();
         $this->assertDatabaseCount('supplier_payable_entries', 0);
         $id = $response->json('data.id');
-        $payment = $response->json('data.payments.0.id');
+        $confirmed = $this->postJson('/api/v1/purchasing/invoices/'.$id.'/confirm', ['cashbook_id' => $this->s['book']->id])
+            ->assertOk()->assertJsonPath('data.outstanding_amount', '0.00');
+        $payment = $confirmed->json('data.payments.0.id');
         $this->postJson('/api/v1/purchasing/payments/'.$payment.'/reverse', ['reason' => 'Correction'])->assertOk();
         $this->getJson('/api/v1/purchasing/invoices/'.$id)->assertOk()->assertJsonPath('data.outstanding_amount', '100.00');
         $this->postJson('/api/v1/purchasing/invoices/'.$id.'/cancel', ['reason' => 'Correction'])->assertOk();
@@ -268,7 +280,7 @@ class FinancialIntegrityTest extends TestCase
         $item = app(\App\Modules\Inventory\Services\ItemRegistryService::class)->syncFromMaster($equipment);
 
         return ['invoice_date' => '2026-10-09', 'supplier_id' => $supplier->id, 'branch_id' => $this->s['branch']->id,
-            'currency_code' => 'MMK', 'cashbook_id' => $this->s['book']->id, 'paid_amount' => $amount,
+            'currency_code' => 'MMK', 'paid_amount' => $amount,
             'lines' => [['category' => 'equipment', 'item_id' => $item->id, 'quantity' => 2, 'unit_price' => 50]]];
     }
 
@@ -395,8 +407,9 @@ class FinancialIntegrityTest extends TestCase
         $body['currency_code'] = null;
         FinancialBranchSetting::where('branch_id', $this->s['branch']->id)->forceDelete();
         FinancialPeriod::where('branch_id', $this->s['branch']->id)->delete();
-        $this->postJson('/api/v1/purchasing/invoices', $body)->assertCreated()->assertJsonPath('data.currency_code', 'MMK')
-            ->assertJsonPath('data.paid_amount', '40.00')->assertJsonPath('data.outstanding_amount', '60.00');
+        $id = $this->postJson('/api/v1/purchasing/invoices', $body)->assertCreated()->assertJsonPath('data.currency_code', 'MMK')->json('data.id');
+        $this->postJson('/api/v1/purchasing/invoices/'.$id.'/confirm', ['cashbook_id' => $this->s['book']->id])
+            ->assertOk()->assertJsonPath('data.paid_amount', '40.00')->assertJsonPath('data.outstanding_amount', '60.00');
         $this->assertDatabaseCount('cashbook_transactions', 1);
     }
 }
