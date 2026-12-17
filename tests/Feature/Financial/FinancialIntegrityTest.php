@@ -77,6 +77,16 @@ class FinancialIntegrityTest extends TestCase
         return $this->postJson('/api/v1/financial/cashbook-transactions/'.$id.'/confirm');
     }
 
+    public function test_cashbook_transactions_list_oldest_first_with_id_tiebreaker(): void
+    {
+        $newest = $this->draft('10.00');
+        $oldest = $this->draft('20.00', 'in', ['business_date' => '2026-10-08']);
+        $sameDate = $this->draft('30.00');
+        $url = '/api/v1/financial/cashbook-transactions?per_page=2';
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.id', $oldest)->assertJsonPath('data.1.id', $newest);
+        $this->getJson($url.'&page=2')->assertOk()->assertJsonPath('data.0.id', $sameDate);
+    }
+
     public function test_exact_cash_posting_reversal_and_classification_snapshots_reconcile(): void
     {
         $id = $this->draft('0.10');

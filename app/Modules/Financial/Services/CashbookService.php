@@ -218,7 +218,7 @@ class CashbookService
                 });
             });
 
-        return $query->orderByDesc('business_date')->orderByDesc('id')->paginate((int) ($filters['per_page'] ?? 15));
+        return $query->orderBy('business_date')->orderBy('id')->paginate((int) ($filters['per_page'] ?? 15));
     }
 
     public function assertBranchAccess(?Branch $branch, User $actor): void
