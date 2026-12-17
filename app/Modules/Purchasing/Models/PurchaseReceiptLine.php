@@ -14,7 +14,7 @@ class PurchaseReceiptLine extends Model
     protected $fillable = [
         'purchase_receipt_id', 'purchase_invoice_line_id', 'line_number', 'category', 'item_id',
         'accepted_quantity', 'accepted_foc_quantity', 'rejected_quantity', 'rejection_reason',
-        'target_inventory_id', 'target_farm_information_id', 'target_location', 'purchase_uom_id',
+        'target_inventory_id', 'target_farm_information_id', 'purchase_uom_id',
         'stock_uom_id', 'conversion_factor', 'supplier_batch_number', 'receipt_lot_number',
         'manufacturing_date', 'expiry_date', 'cold_chain_required', 'cold_chain_status',
         'observed_temperature', 'temperature_uom', 'exception_reason', 'metadata',

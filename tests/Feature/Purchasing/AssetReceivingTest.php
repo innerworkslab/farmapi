@@ -61,12 +61,11 @@ class AssetReceivingTest extends TestCase
         $this->assertDatabaseHas('inventory_balances', ['inventory_id' => $s['inventory']->id, 'stock_uom_id' => $unit->id, 'location' => 'MAIN', 'on_hand_quantity' => 1]);
     }
 
-    public function test_farm_receiving_rejects_target_location_missing_warehouse_and_invalid_count_units(): void
+    public function test_farm_receiving_requires_warehouse_and_rejects_invalid_count_units(): void
     {
         $s = $this->fixture('equipment', true);
         $line = ['purchase_invoice_line_id' => $s['line'], 'target_inventory_id' => $s['inventory']->id, 'accepted_quantity' => 1];
-        $body = ['purchase_invoice_id' => $s['invoice'], 'receipt_date' => now()->toDateString(), 'lines' => [$line + ['target_location' => 'Extra pen']]];
-        $this->postJson('/api/v1/purchasing/receipts', $body)->assertUnprocessable()->assertJsonValidationErrors('lines.0.target_location');
+        $body = ['purchase_invoice_id' => $s['invoice'], 'receipt_date' => now()->toDateString(), 'lines' => [$line]];
         unset($line['target_inventory_id']);
         $body['lines'] = [$line];
         $this->postJson('/api/v1/purchasing/receipts', $body)->assertUnprocessable()->assertJsonValidationErrors('lines.0.target_inventory_id');

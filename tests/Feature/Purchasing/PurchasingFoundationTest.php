@@ -131,9 +131,10 @@ class PurchasingFoundationTest extends TestCase
         $this->assertDatabaseCount('inventory_ledger_entries', 0);
         $destination = Inventory::create(['code' => 'SECOND', 'name' => 'Selected receiving store', 'branch_id' => $s['branch']->id, 'cashbook_id' => $s['cashbook']->id, 'paid_amount' => 0, 'type' => 'feed', 'status' => 'active']);
         $body['lines'][0]['target_inventory_id'] = $destination->id;
+        $body['lines'][0]['target_location'] = 'OLD-RACK';
         $receipt = $this->postJson('/api/v1/purchasing/receipts', $body)->assertCreated()
             ->assertJsonPath('data.lines.0.target_inventory_id', $destination->id)
-            ->assertJsonPath('data.lines.0.target_location', 'MAIN')->json('data.id');
+            ->assertJsonMissingPath('data.lines.0.target_location')->json('data.id');
         $this->postJson('/api/v1/purchasing/receipts/'.$receipt.'/confirm')->assertOk();
         $this->assertDatabaseHas('inventory_balances', ['inventory_id' => $destination->id, 'location' => 'MAIN', 'on_hand_quantity' => 1]);
         $this->assertDatabaseMissing('inventory_balances', ['inventory_id' => $s['inventory']->id]);
@@ -262,7 +263,6 @@ class PurchasingFoundationTest extends TestCase
                 'purchase_invoice_line_id' => $invoiceLineId, 'target_inventory_id' => $setup['inventory']->id,
                 'accepted_quantity' => 100,
                 'accepted_foc_quantity' => 10,
-                'target_location' => 'RACK-A',
                 'supplier_batch_number' => 'SUP-F-001',
                 'receipt_lot_number' => 'LOT-F-001',
                 'manufacturing_date' => '2026-09-01',
@@ -373,7 +373,6 @@ class PurchasingFoundationTest extends TestCase
                 'purchase_invoice_line_id' => $invoice->json('data.lines.0.id'), 'target_inventory_id' => $setup['inventory']->id,
                 'accepted_quantity' => 12,
                 'accepted_foc_quantity' => 0,
-                'target_location' => 'COLD-ROOM',
                 'supplier_batch_number' => 'SUP-M-001',
                 'receipt_lot_number' => 'LOT-M-001',
                 'manufacturing_date' => '2026-09-01',

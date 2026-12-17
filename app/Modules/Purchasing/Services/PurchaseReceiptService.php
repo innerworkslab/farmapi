@@ -206,9 +206,6 @@ class PurchaseReceiptService
             }
 
             $asset = in_array($invoiceLine->category, ['animal', 'equipment'], true);
-            if ($asset && filled($line['target_location'] ?? null)) {
-                throw ValidationException::withMessages(["lines.{$index}.target_location" => 'Farm receiving uses the receiving warehouse; omit target_location.']);
-            }
             $units = ['purchase_uom_id' => $invoiceLine->purchase_uom_id, 'stock_uom_id' => $invoiceLine->stock_uom_id, 'conversion_factor' => $invoiceLine->conversion_factor];
             if ($asset) {
                 $units = app(\App\Modules\Setup\Services\FarmReceivingUomService::class)->normalize($units);
@@ -237,7 +234,6 @@ class PurchaseReceiptService
                 'rejection_reason' => $line['rejection_reason'] ?? null,
                 'target_inventory_id' => $line['target_inventory_id'] ?? null,
                 'target_farm_information_id' => $line['target_farm_information_id'] ?? $invoiceLine->target_farm_information_id,
-                'target_location' => $asset ? 'MAIN' : ($line['target_location'] ?? 'MAIN'),
                 'purchase_uom_id' => $units['purchase_uom_id'],
                 'stock_uom_id' => $units['stock_uom_id'],
                 'conversion_factor' => $units['conversion_factor'],
