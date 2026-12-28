@@ -47,7 +47,6 @@ class FoodRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->merge([
-            'code' => is_string($this->code) ? trim($this->code) : $this->code,
             'name' => is_string($this->name) ? trim($this->name) : $this->name,
             'purchase_uom_id' => $this->input('purchase_uom_id') ?? $this->input('conversion_uom_id'),
             'stock_uom_id' => $this->input('stock_uom_id') ?? $this->input('base_uom_id'),

@@ -32,6 +32,8 @@ class FoodService extends BusinessMasterService
     /** @param array<string, mixed> $data */
     public function update(Model $model, array $data): Model
     {
+        unset($data['code']);
+
         return DB::transaction(function () use ($model, $data): Model {
             $model = $model->newQuery()->lockForUpdate()->findOrFail($model->id);
             app(ItemUomService::class)->validateMaster($data, 'consumption_uom_id', $model);
