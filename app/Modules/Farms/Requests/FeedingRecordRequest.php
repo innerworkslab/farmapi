@@ -29,7 +29,7 @@ class FeedingRecordRequest extends FormRequest
             'lines.*.food_item_id' => ['required', 'integer', 'exists:items,id'],
             'lines.*.inventory_id' => ['required', 'integer', 'exists:inventories,id'],
             'lines.*.stock_lot_id' => ['nullable', 'integer', 'exists:inventory_stock_lots,id'],
-            'lines.*.source_location' => ['nullable', 'string', 'max:100'],
+            'lines.*.source_location' => ['exclude'],
             'lines.*.stock_uom_id' => ['nullable', 'integer', 'exists:uoms,id'],
             'lines.*.quantity_uom_id' => ['nullable', 'integer', 'exists:uoms,id'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0'],

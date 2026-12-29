@@ -15,7 +15,6 @@ use App\Modules\Inventory\Models\InventoryLedgerEntry;
 use App\Modules\Inventory\Models\StockLot;
 use App\Modules\Inventory\Services\InventoryItemResolver;
 use App\Modules\Inventory\Services\ItemUomService;
-use App\Modules\Inventory\Services\StockIdentityService;
 use App\Modules\Inventory\Services\StockMovementService;
 use App\Modules\Setup\Models\FarmInformation;
 use App\Modules\Setup\Models\Inventory;
@@ -30,7 +29,6 @@ class FeedingService
 {
     public function __construct(
         private readonly InventoryItemResolver $items,
-        private readonly StockIdentityService $identities,
     ) {}
 
     public function authorizeAccess(FeedingRecord $feeding, User $actor): void
@@ -394,8 +392,7 @@ class FeedingService
                 throw ValidationException::withMessages(["lines.{$index}.stock_lot_id" => 'Food batch is required for batch-tracked food.']);
             }
 
-            $stockLot = $this->validateStockLot($line, $feeding, $index);
-            $sourceLocation = $line['source_location'] ?? $stockLot?->location ?? 'MAIN';
+            $this->validateStockLot($line, $feeding, $index);
             $quantityUomId = (int) ($line['quantity_uom_id'] ?? $stockUomId);
             $units = app(ItemUomService::class);
             $quantity = (float) $units->toStock($resolved['item'], $line['quantity'], $quantityUomId);
@@ -416,7 +413,6 @@ class FeedingService
                 'food_item_id' => $line['food_item_id'],
                 'inventory_id' => $line['inventory_id'],
                 'stock_lot_id' => $line['stock_lot_id'] ?? null,
-                'source_location' => $sourceLocation,
                 'stock_uom_id' => $stockUomId,
                 'quantity' => $quantity,
                 'wastage_quantity' => $wastage,
@@ -427,7 +423,7 @@ class FeedingService
                     'original_wastage_quantity' => (string) ($line['wastage_quantity'] ?? 0),
                     'original_uom_id' => $quantityUomId,
                     'conversion_factor' => $quantity / (float) $line['quantity'],
-                    'fefo_recommended_stock_lot_id' => $this->fefoLotId((int) $line['food_item_id'], (int) $line['inventory_id'], $sourceLocation),
+                    'fefo_recommended_stock_lot_id' => $this->fefoLotId((int) $line['food_item_id'], (int) $line['inventory_id']),
                 ],
             ]);
         }
@@ -473,72 +469,87 @@ class FeedingService
     {
         $feeding->load('lines.stockLot');
         foreach ($feeding->lines as $index => $line) {
-            $balance = $this->assertAvailableForLine($feeding, $line, $index);
             $quantity = round((float) $line->quantity, 6);
-            $before = round((float) $balance->on_hand_quantity, 6);
-            $after = round($before - $quantity, 6);
-
-            $balance->on_hand_quantity = $after;
-            $balance->available_quantity = $this->availableQuantity($balance);
-            if ($balance->available_quantity < 0) {
-                $balance->available_quantity = 0;
-            }
-            $balance->version++;
-            $balance->save();
+            $allocations = $this->assertAvailableForLine($feeding, $line, $index);
 
             $master = $this->items->resolve('food', (int) $line->food_item_id)['model'];
             $cost = app(ItemUomService::class)->consumptionCost($master, $line->quantity);
-            $line->metadata = array_merge($line->metadata ?? [], ['cost' => $cost]);
-            $line->save();
-            $ledger = InventoryLedgerEntry::query()->create([
-                'posting_id' => $this->postingId(),
-                'posting_batch_id' => $postingBatchId,
-                'confirmation_id' => $confirmation->id,
-                'source_module' => 'farms',
-                'source_type' => 'feeding',
-                'source_id' => $feeding->id,
-                'source_line_id' => $line->id,
-                'transaction_type' => 'feed_consumption',
-                'direction' => 'out',
-                'identity_key' => $balance->identity_key,
-                'category' => 'food',
-                'item_type' => 'food',
-                'item_id' => $line->food_item_id,
-                'branch_id' => $feeding->branch_id,
-                'inventory_id' => $line->inventory_id,
-                'farm_information_id' => $balance->farm_information_id,
-                'location' => $line->source_location,
-                'stock_uom_id' => $line->stock_uom_id,
-                'stock_lot_id' => $line->stock_lot_id,
-                'equipment_instance_id' => null,
-                'original_quantity' => $line->metadata['original_quantity'] ?? $quantity,
-                'original_uom_id' => $line->metadata['original_uom_id'] ?? $line->stock_uom_id,
-                'conversion_factor' => $line->metadata['conversion_factor'] ?? 1,
-                'quantity_in' => 0,
-                'quantity_out' => $quantity,
-                'balance_before' => $before,
-                'balance_after' => $after,
-                'posting_status' => 'posted',
-                'posted_by_id' => $actor->id,
-                'posted_at' => now(),
-                'idempotency_key' => $postingBatchId.'-'.$line->id,
-                'metadata' => [
-                    'feeding_number' => $feeding->feeding_number,
-                    'cost' => $cost,
-                    'feeding_farm_information_id' => $feeding->farm_information_id,
-                    'animal_balance_id' => $feeding->animal_balance_id,
-                    'animal_count' => (float) $feeding->animal_count,
-                    'quantity_per_animal' => (float) $line->quantity_per_animal,
-                    'wastage_quantity' => (float) $line->wastage_quantity,
-                ],
-            ]);
+            $consumedStock = [];
+            $costRemaining = round((float) $cost, 2);
+            foreach ($allocations as $allocationIndex => $allocation) {
+                /** @var InventoryBalance $balance */
+                $balance = $allocation['balance'];
+                $allocatedQuantity = (float) $allocation['quantity'];
+                $allocatedCost = $allocationIndex === array_key_last($allocations)
+                    ? $costRemaining
+                    : round((float) $cost * $allocatedQuantity / $quantity, 2);
+                $costRemaining = round($costRemaining - $allocatedCost, 2);
+                $conversionFactor = (float) ($line->metadata['conversion_factor'] ?? 1);
+                $before = round((float) $balance->on_hand_quantity, 6);
+                $after = round($before - $allocatedQuantity, 6);
+                $balance->on_hand_quantity = $after;
+                $balance->available_quantity = $this->availableQuantity($balance);
+                $balance->version++;
+                $balance->save();
 
-            $balance->last_ledger_entry_id = $ledger->id;
-            $balance->save();
+                $ledger = InventoryLedgerEntry::query()->create([
+                    'posting_id' => $this->postingId(),
+                    'posting_batch_id' => $postingBatchId,
+                    'confirmation_id' => $confirmation->id,
+                    'source_module' => 'farms',
+                    'source_type' => 'feeding',
+                    'source_id' => $feeding->id,
+                    'source_line_id' => $line->id,
+                    'transaction_type' => 'feed_consumption',
+                    'direction' => 'out',
+                    'identity_key' => $balance->identity_key,
+                    'category' => 'food',
+                    'item_type' => 'food',
+                    'item_id' => $line->food_item_id,
+                    'branch_id' => $feeding->branch_id,
+                    'inventory_id' => $line->inventory_id,
+                    'farm_information_id' => $balance->farm_information_id,
+                    'location' => $balance->location,
+                    'stock_uom_id' => $line->stock_uom_id,
+                    'stock_lot_id' => $balance->stock_lot_id,
+                    'equipment_instance_id' => null,
+                    'original_quantity' => round($allocatedQuantity / max($conversionFactor, 0.00000001), 6),
+                    'original_uom_id' => $line->metadata['original_uom_id'] ?? $line->stock_uom_id,
+                    'conversion_factor' => $conversionFactor,
+                    'quantity_in' => 0,
+                    'quantity_out' => $allocatedQuantity,
+                    'balance_before' => $before,
+                    'balance_after' => $after,
+                    'posting_status' => 'posted',
+                    'posted_by_id' => $actor->id,
+                    'posted_at' => now(),
+                    'idempotency_key' => $postingBatchId.'-'.$line->id.'-'.$balance->id,
+                    'metadata' => [
+                        'feeding_number' => $feeding->feeding_number,
+                        'cost' => number_format($allocatedCost, 2, '.', ''),
+                        'feeding_farm_information_id' => $feeding->farm_information_id,
+                        'animal_balance_id' => $feeding->animal_balance_id,
+                        'animal_count' => (float) $feeding->animal_count,
+                        'quantity_per_animal' => (float) $line->quantity_per_animal,
+                        'wastage_quantity' => (float) $line->wastage_quantity,
+                    ],
+                ]);
+                $balance->last_ledger_entry_id = $ledger->id;
+                $balance->save();
+                $consumedStock[] = [
+                    'inventory_id' => $line->inventory_id,
+                    'stock_lot_id' => $balance->stock_lot_id,
+                    'location' => $balance->location,
+                    'quantity' => $allocatedQuantity,
+                ];
+            }
+
+            $line->metadata = array_merge($line->metadata ?? [], ['cost' => $cost, 'consumed_stock' => $consumedStock]);
+            $line->save();
         }
     }
 
-    private function assertAvailableForLine(FeedingRecord $feeding, FeedingLine $line, int $index): InventoryBalance
+    private function assertAvailableForLine(FeedingRecord $feeding, FeedingLine $line, int $index): array
     {
         $stockLot = $line->stockLot;
         if ($stockLot) {
@@ -551,29 +562,46 @@ class FeedingService
             }
         }
 
-        $identity = [
-            'category' => 'food',
-            'item_type' => 'food',
-            'item_id' => $line->food_item_id,
-            'branch_id' => $feeding->branch_id,
-            'inventory_id' => $line->inventory_id,
-            'farm_information_id' => $line->stock_lot_id ? $stockLot?->farm_information_id : $feeding->farm_information_id,
-            'location' => $line->source_location ?: 'MAIN',
-            'stock_uom_id' => $line->stock_uom_id,
-            'stock_lot_id' => $line->stock_lot_id,
-            'equipment_instance_id' => null,
-        ];
-
-        $balance = InventoryBalance::query()
-            ->where('identity_key', $this->identities->key($identity))
+        $balances = InventoryBalance::query()
+            ->with('stockLot')
+            ->where('category', 'food')
+            ->where('branch_id', $feeding->branch_id)
+            ->where('inventory_id', $line->inventory_id)
+            ->where('item_id', $line->food_item_id)
+            ->where('stock_uom_id', $line->stock_uom_id)
+            ->where(fn (Builder $query) => $query->whereNull('farm_information_id')->orWhere('farm_information_id', $feeding->farm_information_id))
+            ->when($line->stock_lot_id, fn (Builder $query, int $lotId) => $query->where('stock_lot_id', $lotId))
+            ->orderBy('location')
+            ->orderBy('id')
             ->lockForUpdate()
-            ->first();
+            ->get()
+            ->filter(function (InventoryBalance $balance): bool {
+                return ! $balance->stockLot || ($balance->stockLot->lot_status === 'available'
+                    && (! $balance->stockLot->expiry_date || ! $balance->stockLot->expiry_date->isBefore(now()->toDateString())));
+            })
+            ->sortBy(fn (InventoryBalance $balance) => ($balance->stockLot?->expiry_date?->toDateString() ?? '9999-12-31').'|'.$balance->location.'|'.str_pad((string) $balance->id, 12, '0', STR_PAD_LEFT))
+            ->values();
 
-        if (! $balance || (float) $balance->available_quantity < (float) $line->quantity) {
+        $remaining = round((float) $line->quantity, 6);
+        $allocations = [];
+        foreach ($balances as $balance) {
+            $available = round((float) $balance->available_quantity, 6);
+            if ($available <= 0) {
+                continue;
+            }
+            $quantity = min($remaining, $available);
+            $allocations[] = ['balance' => $balance, 'quantity' => $quantity];
+            $remaining = round($remaining - $quantity, 6);
+            if ($remaining <= 0) {
+                break;
+            }
+        }
+
+        if ($remaining > 0) {
             throw ValidationException::withMessages(["lines.{$index}.quantity" => 'Quantity cannot exceed eligible available food stock.']);
         }
 
-        return $balance;
+        return $allocations;
     }
 
     private function availableQuantity(InventoryBalance $balance): float
@@ -585,13 +613,12 @@ class FeedingService
             - (float) $balance->expired_quantity), 6);
     }
 
-    private function fefoLotId(int $foodItemId, int $inventoryId, string $location): ?int
+    private function fefoLotId(int $foodItemId, int $inventoryId): ?int
     {
         return StockLot::query()
             ->where('category', 'food')
             ->where('item_id', $foodItemId)
             ->where('inventory_id', $inventoryId)
-            ->where('location', $location)
             ->where('lot_status', 'available')
             ->where(function (Builder $query): void {
                 $query->whereNull('expiry_date')->orWhereDate('expiry_date', '>=', now()->toDateString());

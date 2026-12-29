@@ -29,7 +29,7 @@ class FeedingLineResource extends JsonResource
                 'expiry_date' => $this->stockLot->expiry_date?->toDateString(),
                 'lot_status' => $this->stockLot->lot_status,
             ] : null,
-            'source_location' => $this->source_location,
+            'consumed_stock' => $this->metadata['consumed_stock'] ?? [],
             'stock_uom_id' => $this->stock_uom_id,
             'quantity' => (float) $this->quantity,
             'wastage_quantity' => (float) $this->wastage_quantity,
