@@ -2,7 +2,6 @@
 
 namespace App\Modules\Setup\Services;
 
-use App\Modules\Inventory\Services\ItemCodeGenerator;
 use App\Modules\Inventory\Services\ItemRegistryService;
 use App\Modules\Inventory\Services\ItemUomService;
 use App\Modules\Setup\Repositories\FoodRepository;
@@ -21,6 +20,7 @@ class FoodService extends BusinessMasterService
     {
         return DB::transaction(function () use ($data): Model {
             $data['code'] = 'TMP-'.\Illuminate\Support\Str::uuid();
+            app(FoodCategoryService::class)->assertActive((int) $data['food_category_id']);
             app(ItemUomService::class)->validateMaster($data, 'consumption_uom_id');
             $food = $this->repository->create($data);
             $this->items->syncFromMaster($food);
@@ -36,6 +36,9 @@ class FoodService extends BusinessMasterService
 
         return DB::transaction(function () use ($model, $data): Model {
             $model = $model->newQuery()->lockForUpdate()->findOrFail($model->id);
+            if ((int) $model->food_category_id !== (int) $data['food_category_id']) {
+                app(FoodCategoryService::class)->assertActive((int) $data['food_category_id']);
+            }
             app(ItemUomService::class)->validateMaster($data, 'consumption_uom_id', $model);
             $food = $this->repository->update($model, $data);
             $this->items->syncFromMaster($food);

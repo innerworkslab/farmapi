@@ -17,9 +17,8 @@ class Food extends Model
     protected $fillable = [
         'code',
         'name',
-        'category',
+        'food_category_id',
         'type',
-        'target_animal_type',
         'life_stage',
         'brand',
         'manufacturer',
@@ -64,6 +63,11 @@ class Food extends Model
     public function defaultSupplier(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
         return $this->belongsTo(Supplier::class, 'default_supplier_id');
+    }
+
+    public function foodCategory(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(FoodCategory::class);
     }
 
     public function getActivitylogOptions(): LogOptions

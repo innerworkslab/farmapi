@@ -34,6 +34,10 @@ class BusinessMasterResource extends JsonResource
             $data['animal_type'] = new AnimalClassificationResource($this->whenLoaded('animalType'));
         }
 
+        if ($this->resource instanceof Food) {
+            $data['food_category'] = new FoodCategoryResource($this->whenLoaded('foodCategory'));
+        }
+
         if ($this->resource instanceof Food || $this->resource instanceof Medicine) {
             $base = $this->whenLoaded('stockUom');
             $conversion = $this->whenLoaded('purchaseUom');

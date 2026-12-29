@@ -14,6 +14,7 @@ use App\Modules\Setup\Models\Medicine;
 use App\Modules\Setup\Models\Supplier;
 use App\Modules\Setup\Models\Uom;
 use Database\Seeders\AnimalClassificationSeeder;
+use Database\Seeders\FoodCategorySeeder;
 use Illuminate\Database\Seeder;
 
 class DemoBusinessMasterSeeder extends Seeder
@@ -21,6 +22,7 @@ class DemoBusinessMasterSeeder extends Seeder
     public function run(): void
     {
         $this->call(AnimalClassificationSeeder::class);
+        $this->call(FoodCategorySeeder::class);
         $yangon = Branch::query()->where('code', 'BR-YGN')->firstOrFail();
         $mandalay = Branch::query()->where('code', 'BR-MDY')->firstOrFail();
 
@@ -94,9 +96,8 @@ class DemoBusinessMasterSeeder extends Seeder
 
         Food::query()->updateOrCreate(['code' => 'FOD-CATTLE-PELLET'], [
             'name' => 'Cattle Growth Pellet',
-            'category' => 'feed',
+            'food_category_id' => FoodCategorySeeder::feedCategoryId(),
             'type' => 'pellet',
-            'target_animal_type' => 'cattle',
             'life_stage' => 'grower',
             'brand' => 'Golden Feed',
             'manufacturer' => 'Golden Feed Supply',

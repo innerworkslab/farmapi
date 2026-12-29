@@ -64,7 +64,7 @@ class ItemRegistryService
                 'code' => $master->code,
                 'name' => $master->name,
                 'category' => 'food',
-                'master_category' => $master->category,
+                'master_category' => $master->foodCategory?->name,
                 'stock_uom_id' => $master->stock_uom_id,
                 'purchase_uom_id' => $master->purchase_uom_id,
                 'usage_uom_id' => $master->consumption_uom_id,

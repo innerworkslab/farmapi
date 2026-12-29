@@ -14,7 +14,7 @@ class AnimalClassificationPermissionsSeeder extends Seeder
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         Permission::where('name', 'like', 'setup.animal_categories.%')->delete();
         $permissions = [];
-        foreach (['animal_types', 'animal_breeds'] as $kind) {
+        foreach (['animal_types', 'animal_breeds', 'food_categories'] as $kind) {
             foreach (['view', 'create', 'update', 'delete'] as $action) {
                 $name = 'setup.'.$kind.'.'.$action;
                 Permission::findOrCreate($name, 'web');

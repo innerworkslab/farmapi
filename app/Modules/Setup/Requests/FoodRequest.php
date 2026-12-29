@@ -17,9 +17,9 @@ class FoodRequest extends FormRequest
         return [
             'code' => ['prohibited'],
             'name' => ['required', 'string', 'max:255'],
-            'category' => ['required', 'string', 'max:100'],
+            'food_category_id' => ['required', 'integer', Rule::exists('food_categories', 'id')->whereNull('deleted_at')],
             'type' => ['nullable', 'string', 'max:100'],
-            'target_animal_type' => ['required', 'string', 'max:100'],
+            'target_animal_type' => ['prohibited'],
             'life_stage' => ['nullable', 'string', 'max:100'],
             'brand' => ['nullable', 'string', 'max:255'],
             'manufacturer' => ['nullable', 'string', 'max:255'],

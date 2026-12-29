@@ -105,9 +105,8 @@ return new class extends Migration
             $table->id();
             $table->string('code')->unique();
             $table->string('name');
-            $table->string('category');
+            $table->foreignId('food_category_id')->constrained('food_categories')->restrictOnDelete();
             $table->string('type')->nullable();
-            $table->string('target_animal_type');
             $table->string('life_stage')->nullable();
             $table->string('brand')->nullable();
             $table->string('manufacturer')->nullable();
@@ -130,8 +129,7 @@ return new class extends Migration
             $table->unsignedInteger('version')->default(1);
             $table->timestamps();
             $table->softDeletes();
-            $table->index(['category', 'status']);
-            $table->index(['target_animal_type', 'status']);
+            $table->index(['food_category_id', 'status']);
         });
 
         // MED-001..MED-006: Medicine Master fields from the Setup user-story sheet.

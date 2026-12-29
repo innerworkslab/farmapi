@@ -40,6 +40,7 @@ use App\Modules\Setup\Controllers\CustomerController;
 use App\Modules\Setup\Controllers\EquipmentController;
 use App\Modules\Setup\Controllers\FarmInformationController;
 use App\Modules\Setup\Controllers\FoodController;
+use App\Modules\Setup\Controllers\FoodCategoryController;
 use App\Modules\Setup\Controllers\GeographyController;
 use App\Modules\Setup\Controllers\InventoryController;
 use App\Modules\Setup\Controllers\MedicineController;
@@ -154,6 +155,14 @@ Route::prefix('v1')->group(function (): void {
             Route::post('foods/{food}', [FoodController::class, 'update'])->middleware('permission:setup.foods.update');
             Route::post('foods/{food}/toggle-status', [FoodController::class, 'toggleStatus'])->middleware('permission:setup.foods.update');
             Route::delete('foods/{food}', [FoodController::class, 'destroy'])->middleware('permission:setup.foods.delete');
+
+            $foodCategoryReadPermission = 'setup.food_categories.view|setup.foods.view|setup.foods.create|setup.foods.update';
+            Route::get('food-categories', [FoodCategoryController::class, 'index'])->middleware('permission:'.$foodCategoryReadPermission);
+            Route::post('food-categories', [FoodCategoryController::class, 'store'])->middleware('permission:setup.food_categories.create');
+            Route::get('food-categories/{foodCategory}', [FoodCategoryController::class, 'show'])->middleware('permission:'.$foodCategoryReadPermission);
+            Route::post('food-categories/{foodCategory}', [FoodCategoryController::class, 'update'])->middleware('permission:setup.food_categories.update');
+            Route::post('food-categories/{foodCategory}/toggle-status', [FoodCategoryController::class, 'toggleStatus'])->middleware('permission:setup.food_categories.update');
+            Route::delete('food-categories/{foodCategory}', [FoodCategoryController::class, 'destroy'])->middleware('permission:setup.food_categories.delete');
 
             Route::get('medicines', [MedicineController::class, 'index'])->middleware('permission:setup.medicines.view');
             Route::post('medicines', [MedicineController::class, 'store'])->middleware('permission:setup.medicines.create');

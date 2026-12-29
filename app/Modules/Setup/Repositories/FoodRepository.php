@@ -18,11 +18,11 @@ class FoodRepository extends BusinessMasterRepository
 
     protected function filterColumns(): array
     {
-        return ['category' => 'category', 'default_supplier_id' => 'default_supplier_id', 'status' => 'status', 'target_animal_type' => 'target_animal_type'];
+        return ['food_category_id' => 'food_category_id', 'default_supplier_id' => 'default_supplier_id', 'status' => 'status'];
     }
 
     protected function relations(): array
     {
-        return ['purchaseUom', 'stockUom', 'consumptionUom', 'defaultSupplier'];
+        return ['foodCategory', 'purchaseUom', 'stockUom', 'consumptionUom', 'defaultSupplier'];
     }
 }

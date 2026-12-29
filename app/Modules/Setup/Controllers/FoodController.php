@@ -27,7 +27,7 @@ class FoodController extends Controller
 
     public function show(Food $food): BusinessMasterResource
     {
-        return new BusinessMasterResource($food->load(['purchaseUom', 'stockUom', 'consumptionUom', 'defaultSupplier']));
+        return new BusinessMasterResource($food->load(['foodCategory', 'purchaseUom', 'stockUom', 'consumptionUom', 'defaultSupplier']));
     }
 
     public function update(FoodRequest $request, Food $food): BusinessMasterResource
