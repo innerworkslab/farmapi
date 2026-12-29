@@ -29,6 +29,8 @@ class PurchaseReceiptRequest extends FormRequest
             'lines.*.rejection_reason' => ['nullable', 'string', 'max:2000'],
             'lines.*.target_inventory_id' => ['nullable', 'integer', 'exists:inventories,id'],
             'lines.*.target_farm_information_id' => ['nullable', 'integer', 'exists:farm_information,id'],
+            'lines.*.target_house_barn_id' => ['nullable', 'integer', 'exists:house_barns,id'],
+            'lines.*.target_pen_cage_pond_id' => ['nullable', 'integer', 'exists:pen_cage_ponds,id'],
             'lines.*.target_location' => ['exclude'],
             'lines.*.supplier_batch_number' => ['nullable', 'string', 'max:100'],
             'lines.*.receipt_lot_number' => ['nullable', 'string', 'max:100'],

@@ -9,7 +9,7 @@ use App\Modules\Farms\Resources\FarmAnimalViewSummaryResource;
 use App\Modules\Farms\Resources\FarmDetailResource;
 use App\Modules\Farms\Resources\FarmListResource;
 use App\Modules\Farms\Services\FarmNavigationService;
-use App\Modules\Inventory\Models\InventoryBalance;
+use App\Modules\Inventory\Models\AnimalStockBalance;
 use App\Modules\Setup\Models\FarmInformation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -42,7 +42,7 @@ class FarmController extends Controller
         );
     }
 
-    public function animal(Request $request, FarmInformation $farmInformation, InventoryBalance $animalBalance): FarmAnimalResource
+    public function animal(Request $request, FarmInformation $farmInformation, AnimalStockBalance $animalBalance): FarmAnimalResource
     {
         return new FarmAnimalResource(
             $this->farms->animalDetail($request->user(), $farmInformation, $animalBalance)

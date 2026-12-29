@@ -4,7 +4,7 @@ namespace App\Modules\Farms\Repositories;
 
 use App\Models\User;
 use App\Modules\Farms\Models\FarmOperation;
-use App\Modules\Inventory\Models\InventoryBalance;
+use App\Modules\Inventory\Models\AnimalStockBalance;
 use App\Support\BranchAccess;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -28,8 +28,8 @@ class FarmOperationRepository
 
     public function lockAnimals(array $ids, int $farmId, User $actor)
     {
-        return BranchAccess::scope(InventoryBalance::query(), $actor)
-            ->with(['item.itemable', 'profile'])->where('category', 'animal')->where('farm_information_id', $farmId)
+        return BranchAccess::scope(AnimalStockBalance::query(), $actor)
+            ->with(['item.itemable', 'profile'])->where('farm_information_id', $farmId)
             ->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
     }
 }

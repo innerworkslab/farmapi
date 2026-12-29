@@ -9,6 +9,7 @@ use App\Modules\Farms\Models\FeedingRecord;
 use App\Modules\Farms\Models\FeedingTarget;
 use App\Modules\Farms\Repositories\FarmOperationRepository;
 use App\Modules\Inventory\Models\InventoryBalance;
+use App\Modules\Inventory\Models\AnimalStockBalance;
 use App\Modules\Inventory\Models\InventoryConfirmation;
 use App\Modules\Inventory\Models\InventoryLedgerEntry;
 use App\Modules\Inventory\Models\StockLot;
@@ -352,9 +353,8 @@ class FeedingService
             throw ValidationException::withMessages(['farm_information_id' => 'Farm must belong to the selected branch.']);
         }
 
-        $balance = InventoryBalance::query()
+        $balance = AnimalStockBalance::query()
             ->with(['item.itemable'])
-            ->where('category', 'animal')
             ->where('farm_information_id', $farm->id)
             ->where('on_hand_quantity', '>', 0)
             ->findOrFail($data['animal_balance_id']);

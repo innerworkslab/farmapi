@@ -9,8 +9,8 @@ use App\Modules\Financial\Models\CashLedgerCategory;
 use App\Modules\Financial\Models\FinancialBranchSetting;
 use App\Modules\Financial\Services\CashbookTransactionService;
 use App\Modules\Financial\Services\FinancialControlService;
-use App\Modules\Inventory\Models\InventoryBalance;
-use App\Modules\Inventory\Models\InventoryLedgerEntry;
+use App\Modules\Inventory\Models\AnimalStockBalance;
+use App\Modules\Inventory\Services\AnimalStockMovementService;
 use App\Modules\Sales\Models\CustomerReceivableEntry;
 use App\Modules\Sales\Models\Sale;
 use App\Modules\Setup\Models\Branch;
@@ -25,7 +25,7 @@ use Illuminate\Validation\ValidationException;
 
 class SaleService
 {
-    public function __construct(private readonly CashbookTransactionService $cashbookTransactions) {}
+    public function __construct(private readonly CashbookTransactionService $cashbookTransactions, private readonly AnimalStockMovementService $animalStock) {}
 
     public function paginate(array $filters, User $actor): LengthAwarePaginator
     {
@@ -154,7 +154,7 @@ class SaleService
             $sale->ar_amount = $ar;
             $sale->payment_status = $paymentStatus;
             $sale->customer_snapshot = ['code' => $customer->code, 'name' => $customer->name, 'contact_person' => $customer->contact_person, 'phone_number' => $customer->phone_number, 'alternative_phone' => $customer->alternative_phone, 'delivery_address' => $customer->delivery_address, 'township' => $customer->township, 'state_region' => $customer->state_region, 'price_level' => $customer->price_level];
-            $this->postStock($sale, $balance, -((int) $sale->quantity + (int) $sale->foc_quantity), $actor, 'sale');
+            $this->animalStock->post($balance, -((int) $sale->quantity + (int) $sale->foc_quantity), 'sale', $sale->id, $actor, 'sale-'.$sale->id.'-sale', ['sale_number' => $sale->sale_number, 'paid_quantity' => $sale->quantity, 'foc_quantity' => $sale->foc_quantity]);
             if ($paid > 0) {
                 $this->postReceipt($sale, $actor);
             }
@@ -184,8 +184,8 @@ class SaleService
             if ($sale->status !== 'confirmed') {
                 throw ValidationException::withMessages(['sale' => 'Only confirmed sales can be cancelled.']);
             }
-            $balance = InventoryBalance::query()->lockForUpdate()->findOrFail($sale->inventory_balance_id);
-            $this->postStock($sale, $balance, (int) $sale->quantity + (int) $sale->foc_quantity, $actor, 'sale_reversal');
+            $balance = AnimalStockBalance::query()->lockForUpdate()->findOrFail($sale->inventory_balance_id);
+            $this->animalStock->post($balance, (int) $sale->quantity + (int) $sale->foc_quantity, 'sale_reversal', $sale->id, $actor, 'sale-'.$sale->id.'-sale_reversal', ['sale_number' => $sale->sale_number]);
             $receipts = CashbookTransaction::query()->where('source_type', 'sale_receipt')->where(function ($q) use ($sale): void {
                 $q->where('idempotency_key', 'sale-'.$sale->id)->orWhere('idempotency_key', 'like', 'sale-receipt-'.$sale->id.'-%');
             })->where('status', 'confirmed')->orderByDesc('id')->get();
@@ -282,7 +282,7 @@ class SaleService
             throw ValidationException::withMessages(['farm_information_id' => 'An active farm is required.']);
         }
 
-        return InventoryBalance::query()->with(['item', 'profile'])->where('farm_information_id', $farmId)->where('category', 'animal')->where('on_hand_quantity', '>', 0)->whereHas('item', fn ($q) => $q->where('status', 'active'))->get()->filter(fn ($b) => $this->batchEligible($b))->values()->map(fn ($b) => ['id' => $b->id, 'batch_number' => $b->item?->code, 'animal_type' => $b->item?->name, 'branch_id' => $b->branch_id, 'farm_information_id' => $b->farm_information_id, 'on_hand_quantity' => (int) $b->on_hand_quantity, 'reserved_quantity' => (int) $b->reserved_quantity, 'available_quantity' => (int) $b->available_quantity, 'health_status' => $b->profile?->health_status]);
+        return AnimalStockBalance::query()->with(['item', 'profile', 'houseBarn', 'penCagePond'])->where('farm_information_id', $farmId)->where('on_hand_quantity', '>', 0)->whereHas('item', fn ($q) => $q->where('status', 'active'))->get()->filter(fn ($b) => $this->batchEligible($b))->values()->map(fn ($b) => ['id' => $b->id, 'batch_number' => $b->item?->code, 'animal_type' => $b->item?->name, 'branch_id' => $b->branch_id, 'farm_information_id' => $b->farm_information_id, 'house_barn_id' => $b->house_barn_id, 'pen_cage_pond_id' => $b->pen_cage_pond_id, 'location' => $b->location, 'on_hand_quantity' => (int) $b->on_hand_quantity, 'reserved_quantity' => (int) $b->reserved_quantity, 'available_quantity' => (int) $b->available_quantity, 'health_status' => $b->profile?->health_status]);
     }
 
     public function customers(int $branchId, User $actor, ?string $search = null)
@@ -309,14 +309,14 @@ class SaleService
         return $customer;
     }
 
-    private function eligibleBalance(int $id, int $farmId, int $branchId, User $actor, bool $lock): InventoryBalance
+    private function eligibleBalance(int $id, int $farmId, int $branchId, User $actor, bool $lock): AnimalStockBalance
     {
-        $query = InventoryBalance::query()->with(['item', 'profile', 'farmInformation.setting'])->where('category', 'animal');
+        $query = AnimalStockBalance::query()->with(['item', 'profile', 'farmInformation.setting']);
         if ($lock) {
             $query->lockForUpdate();
         }
         $balance = $query->findOrFail($id);
-        BranchAccess::locations($actor, $branchId, (int) $balance->inventory_id, $farmId);
+        BranchAccess::locations($actor, $branchId, null, $farmId);
         if ((int) $balance->branch_id !== $branchId || (int) $balance->farm_information_id !== $farmId) {
             throw ValidationException::withMessages(['inventory_balance_id' => 'The batch must belong to the selected branch and farm.']);
         }
@@ -334,7 +334,7 @@ class SaleService
         return $balance;
     }
 
-    private function batchEligible(InventoryBalance $balance): bool
+    private function batchEligible(AnimalStockBalance $balance): bool
     {
         $profile = $balance->profile;
         $animal = $balance->item?->itemable;
@@ -342,11 +342,11 @@ class SaleService
         $state = $profile?->animal_state ?? 'alive';
         $withdrawalEnd = $profile?->withdrawal_end_date;
 
-        return $balance->category === 'animal' && $balance->item?->status === 'active' && $animal?->tracking_type === 'batch' && (float) $balance->available_quantity > 0 &&
+        return $balance->item?->status === 'active' && $animal?->tracking_type === 'batch' && (float) $balance->available_quantity > 0 &&
             in_array($health, ['healthy', 'recovered'], true) && ! in_array($state, ['dead', 'closed', 'quarantined'], true) && (! $withdrawalEnd || $withdrawalEnd->toDateString() < now()->toDateString());
     }
 
-    private function assertDraftAvailability(InventoryBalance $balance, int $quantity, int $foc): void
+    private function assertDraftAvailability(AnimalStockBalance $balance, int $quantity, int $foc): void
     {
         if ($quantity <= 0 || $foc < 0) {
             throw ValidationException::withMessages(['quantity' => 'Quantity must be a positive whole number and FOC quantity must be zero or more.']);
@@ -433,22 +433,6 @@ class SaleService
         if ($limit > 0 && $openMinor + $arMinor > $limit) {
             throw ValidationException::withMessages(['customer_id' => 'Sale would exceed the customer credit limit. Projected exposure: '.$this->money($openMinor + $arMinor).'.']);
         }
-    }
-
-    private function postStock(Sale $sale, InventoryBalance $balance, int $delta, User $actor, string $type): void
-    {
-        $before = (int) $balance->on_hand_quantity;
-        $after = $before + $delta;
-        $restricted = (int) $balance->reserved_quantity + (int) $balance->quarantined_quantity + (int) $balance->damaged_quantity + (int) $balance->expired_quantity;
-        if ($after < $restricted) {
-            throw ValidationException::withMessages(['quantity' => 'Sale or reversal conflicts with current stock reservations.']);
-        }
-        InventoryLedgerEntry::query()->create(['posting_id' => 'MOV-'.Str::uuid(), 'posting_batch_id' => 'sale-'.$sale->id, 'source_module' => 'sales', 'source_type' => $type, 'source_id' => $sale->id, 'transaction_type' => $type, 'direction' => $delta < 0 ? 'out' : 'in', 'identity_key' => $balance->identity_key, 'category' => $balance->category, 'item_type' => $balance->item_type, 'item_id' => $balance->item_id, 'branch_id' => $balance->branch_id, 'inventory_id' => $balance->inventory_id, 'farm_information_id' => $balance->farm_information_id, 'location' => $balance->location, 'stock_uom_id' => $balance->stock_uom_id, 'stock_lot_id' => $balance->stock_lot_id, 'equipment_instance_id' => $balance->equipment_instance_id, 'original_quantity' => abs($delta), 'original_uom_id' => $balance->stock_uom_id, 'conversion_factor' => 1, 'quantity_in' => max(0, $delta), 'quantity_out' => max(0, -$delta), 'balance_before' => $before, 'balance_after' => $after, 'posting_status' => 'posted', 'posted_by_id' => $actor->id, 'posted_at' => now(), 'idempotency_key' => 'sale-'.$sale->id.'-'.$type, 'metadata' => ['sale_number' => $sale->sale_number, 'paid_quantity' => $sale->quantity, 'foc_quantity' => $sale->foc_quantity, 'actor_id' => $actor->id]]);
-        $balance->on_hand_quantity = $after;
-        $balance->available_quantity = max(0, $after - $restricted);
-        $balance->last_ledger_entry_id = InventoryLedgerEntry::query()->where('idempotency_key', 'sale-'.$sale->id.'-'.$type)->value('id');
-        $balance->version++;
-        $balance->save();
     }
 
     private function assertSaleDate(string $date, User $actor): void

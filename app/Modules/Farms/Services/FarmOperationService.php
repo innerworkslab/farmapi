@@ -12,6 +12,7 @@ use App\Modules\Inventory\Models\InventoryBalance;
 use App\Modules\Inventory\Services\InventoryItemResolver;
 use App\Modules\Inventory\Services\ItemUomService;
 use App\Modules\Inventory\Services\StockMovementService;
+use App\Modules\Inventory\Services\AnimalStockMovementService;
 use App\Modules\Setup\Models\Inventory;
 use App\Support\BranchAccess;
 use Brick\Math\BigDecimal;
@@ -21,7 +22,7 @@ use Illuminate\Validation\ValidationException;
 
 class FarmOperationService
 {
-    public function __construct(private FarmOperationRepository $records, private StockMovementService $stock, private InventoryItemResolver $items) {}
+    public function __construct(private FarmOperationRepository $records, private StockMovementService $stock, private InventoryItemResolver $items, private AnimalStockMovementService $animalStock) {}
 
     public function paginate(array $filters, User $actor)
     {
@@ -154,7 +155,7 @@ class FarmOperationService
                     $this->invalid('animal', 'The animal has moved; a location correction is required first.');
                 }
                 if ($operation->type === 'mortality') {
-                    $this->stock->post($animal, $target->quantity, 'mortality_reversal', $correction->id, $actor, 'reverse-death-'.$target->id, ['original_operation_id' => $operation->id]);
+                    $this->animalStock->post($animal, $target->quantity, 'mortality_reversal', $correction->id, $actor, 'reverse-death-'.$target->id, ['original_operation_id' => $operation->id]);
                 }
                 $snapshot = $target->snapshot ?? [];
                 if ($operation->type === 'mortality' && isset($snapshot['restrictions'])) {
@@ -303,10 +304,10 @@ class FarmOperationService
             $animal = $animals[$target->animal_balance_id];
             $profile = $animal->profile;
             $master = $animal->item?->itemable;
-            $target->snapshot = ['animal' => array_merge($master?->only(['code', 'name', 'tracking_type', 'ear_tag_rfid_number', 'batch_flock_number']) ?? [], $master?->classificationSnapshot() ?? []), 'location' => $animal->location, 'restrictions' => $animal->only(['quarantined_quantity', 'damaged_quantity', 'expired_quantity']), 'profile' => $profile->only(['death_quantity', 'affected_quantity', 'health_status', 'animal_state', 'weight', 'weight_uom', 'withdrawal_end_date'])];
+            $target->snapshot = ['animal' => array_merge($master?->only(['code', 'name', 'tracking_type', 'ear_tag_rfid_number', 'batch_flock_number']) ?? [], $master?->classificationSnapshot() ?? []), 'location' => ['house_barn_id' => $animal->house_barn_id, 'pen_cage_pond_id' => $animal->pen_cage_pond_id], 'restrictions' => $animal->only(['quarantined_quantity', 'damaged_quantity', 'expired_quantity']), 'profile' => $profile->only(['death_quantity', 'affected_quantity', 'health_status', 'animal_state', 'weight', 'weight_uom', 'withdrawal_end_date'])];
             $target->save();
             if ($operation->type === 'mortality') {
-                $this->stock->post($animal, -$target->quantity, 'mortality', $operation->id, $actor, 'mortality-'.$operation->id.'-'.$animal->id, ['activity_date' => $operation->activity_date->toDateString(), 'reason' => $operation->payload['reason']]);
+                $this->animalStock->post($animal, -$target->quantity, 'mortality', $operation->id, $actor, 'mortality-'.$operation->id.'-'.$animal->id, ['activity_date' => $operation->activity_date->toDateString(), 'reason' => $operation->payload['reason']]);
                 $profile->death_quantity += $target->quantity;
                 $profile->affected_quantity = min($profile->affected_quantity, (int) $animal->on_hand_quantity);
                 $profile->animal_state = (float) $animal->on_hand_quantity === 0.0 ? 'dead' : 'alive';

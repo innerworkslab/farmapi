@@ -6,16 +6,21 @@ use App\Models\User;
 use App\Modules\Farms\Models\AnimalProfile;
 use App\Modules\Farms\Models\FarmSetting;
 use App\Modules\Inventory\Models\EquipmentInstance;
+use App\Modules\Inventory\Models\AnimalStockBalance;
 use App\Modules\Inventory\Models\InventoryBalance;
 use App\Modules\Inventory\Models\Item;
 use App\Modules\Inventory\Services\ItemRegistryService;
 use App\Modules\Inventory\Services\StockIdentityService;
 use App\Modules\Inventory\Services\StockMovementService;
+use App\Modules\Inventory\Services\AnimalStockIdentityService;
+use App\Modules\Inventory\Services\AnimalStockMovementService;
 use App\Modules\Purchasing\Models\PurchaseReceipt;
 use App\Modules\Purchasing\Models\PurchaseReceiptLine;
 use App\Modules\Setup\Models\Animal;
 use App\Modules\Setup\Models\FarmInformation;
 use App\Modules\Setup\Models\Inventory;
+use App\Modules\Setup\Models\HouseBarn;
+use App\Modules\Setup\Models\PenCagePond;
 use App\Modules\Setup\Repositories\AnimalClassificationRepository;
 use App\Modules\Setup\Services\AnimalClassificationService;
 use App\Support\BranchAccess;
@@ -24,7 +29,7 @@ use Illuminate\Validation\ValidationException;
 
 class AssetReceivingService
 {
-    public function __construct(private StockMovementService $movements, private StockIdentityService $identities, private ItemRegistryService $registry) {}
+    public function __construct(private StockMovementService $movements, private StockIdentityService $identities, private ItemRegistryService $registry, private AnimalStockMovementService $animalMovements, private AnimalStockIdentityService $animalIdentities) {}
 
     public function receive(PurchaseReceipt $receipt, PurchaseReceiptLine $line, User $actor): void
     {
@@ -53,14 +58,20 @@ class AssetReceivingService
         if ($farm && FarmSetting::query()->where('farm_information_id', $farm->id)->where('status', 'inactive')->exists()) {
             $this->invalid('farm', 'Inactive farms cannot receive animals or equipment.');
         }
-        $inventory = $line->target_inventory_id ? Inventory::query()->find($line->target_inventory_id) : null;
-        if (! $inventory || $inventory->status !== 'active') {
-            $this->invalid('target_inventory_id', 'Select an active compatible inventory for receiving.');
-        }
-        BranchAccess::locations($actor, (int) $invoice->branch_id, $inventory->id, $farm?->id);
-        $allowed = $inventory->allowed_item_categories ?? [];
-        if ($allowed !== [] && ! in_array($line->category, $allowed, true) && ! in_array($line->item->master_category, $allowed, true)) {
-            $this->invalid('target_inventory_id', 'Inventory does not permit this item category.');
+        $inventory = null;
+        if ($line->category === 'animal') {
+            BranchAccess::locations($actor, (int) $invoice->branch_id, null, $farm?->id);
+            $this->validateAnimalLocation($line, $farm, (int) $invoice->branch_id);
+        } else {
+            $inventory = $line->target_inventory_id ? Inventory::query()->find($line->target_inventory_id) : null;
+            if (! $inventory || $inventory->status !== 'active') {
+                $this->invalid('target_inventory_id', 'Select an active compatible inventory for receiving.');
+            }
+            BranchAccess::locations($actor, (int) $invoice->branch_id, $inventory->id, $farm?->id);
+            $allowed = $inventory->allowed_item_categories ?? [];
+            if ($allowed !== [] && ! in_array($line->category, $allowed, true) && ! in_array($line->item->master_category, $allowed, true)) {
+                $this->invalid('target_inventory_id', 'Inventory does not permit this item category.');
+            }
         }
         if (! $line->stock_uom_id) {
             $this->invalid('stock_uom_id', 'A stock count UOM is required.');
@@ -74,13 +85,13 @@ class AssetReceivingService
             $this->invalid('item_id', 'An active master item is required.');
         }
         if ($line->category === 'animal') {
-            $this->animals($receipt, $line, $master, $inventory, $farm, (int) $quantity, $actor);
+            $this->animals($receipt, $line, $master, $farm, (int) $quantity, $actor);
         } else {
             $this->equipment($receipt, $line, $master, $inventory, $farm, (int) $quantity, $actor);
         }
     }
 
-    private function animals(PurchaseReceipt $receipt, PurchaseReceiptLine $line, Animal $master, Inventory $inventory, FarmInformation $farm, int $quantity, User $actor): void
+    private function animals(PurchaseReceipt $receipt, PurchaseReceiptLine $line, Animal $master, FarmInformation $farm, int $quantity, User $actor): void
     {
         $metadata = $line->metadata ?? [];
         $rows = $metadata['animals'] ?? [];
@@ -121,14 +132,11 @@ class AssetReceivingService
             }
             $animal = Animal::query()->lockForUpdate()->findOrFail($animal->id);
             $item = $this->registry->syncFromMaster($animal);
-            $existing = InventoryBalance::query()->where('category', 'animal')->where('item_id', $item->id)->lockForUpdate()->get();
+            $existing = AnimalStockBalance::query()->where('item_id', $item->id)->lockForUpdate()->get();
             if ($animal->tracking_type === 'individual' && $existing->isNotEmpty()) {
                 $this->invalid('rfid', 'This RFID has already been received.');
             }
-            if ($existing->contains(fn ($b) => (float) $b->on_hand_quantity > 0 && ((int) $b->farm_information_id !== $farm->id || (int) $b->inventory_id !== $inventory->id))) {
-                $this->invalid('farm', 'An animal identity cannot belong to multiple current locations.');
-            }
-            $balance = $this->balance($line, $item->id, $inventory, $farm, null);
+            $balance = $this->animalBalance($line, $item->id, $farm);
             $count = $animal->tracking_type === 'individual' ? 1 : $quantity;
             $profile = AnimalProfile::query()->firstOrCreate(['animal_balance_id' => $balance->id], ['initial_quantity' => (int) $balance->on_hand_quantity]);
             $health = $row['health_status'] ?? 'healthy';
@@ -145,9 +153,45 @@ class AssetReceivingService
             $profile->life_stage = $row['life_stage'] ?? $profile->life_stage;
             $profile->bio_data = $row;
             $profile->save();
-            $this->movements->post($balance, $count, 'animal_receipt', $receipt->id, $actor, 'animal-receipt-'.$line->id.'-'.$index,
+            $this->animalMovements->post($balance, $count, 'animal_receipt', $receipt->id, $actor, 'animal-receipt-'.$line->id.'-'.$index,
                 ['receipt_line_id' => $line->id, 'invoice_id' => $receipt->purchase_invoice_id, 'activity_date' => $receipt->receipt_date->toDateString(), 'paid_quantity' => $row['foc'] ?? false ? 0 : min($count, (int) $line->accepted_quantity), 'foc_quantity' => $row['foc'] ?? false ? 1 : ($animal->tracking_type === 'batch' ? (int) $line->accepted_foc_quantity : 0)]);
         }
+    }
+
+    private function validateAnimalLocation(PurchaseReceiptLine $line, FarmInformation $farm, int $branchId): void
+    {
+        $houseBarnId = $line->target_house_barn_id;
+        $penId = $line->target_pen_cage_pond_id;
+        if ((bool) $houseBarnId === (bool) $penId) {
+            $this->invalid('target_house_barn_id', 'Select exactly one house/barn or pen/cage/pond for animal stock.');
+        }
+        if ($houseBarnId) {
+            $barn = HouseBarn::query()->findOrFail($houseBarnId);
+            if ($barn->status !== 'active' || (int) $barn->branch_id !== $branchId || ! $farm->houseBarns()->whereKey($barn->id)->exists()) {
+                $this->invalid('target_house_barn_id', 'Select an active house/barn assigned to this farm and branch.');
+            }
+            return;
+        }
+        $pen = PenCagePond::query()->findOrFail($penId);
+        if ($pen->status !== 'active' || (int) $pen->branch_id !== $branchId || ! $farm->penCagePonds()->whereKey($pen->id)->exists()) {
+            $this->invalid('target_pen_cage_pond_id', 'Select an active pen/cage/pond assigned to this farm and branch.');
+        }
+        if (! $farm->houseBarns()->whereKey($pen->house_barn_id)->exists()) {
+            $this->invalid('target_pen_cage_pond_id', 'The pen/cage/pond parent house/barn must be assigned to this farm.');
+        }
+    }
+
+    private function animalBalance(PurchaseReceiptLine $line, int $itemId, FarmInformation $farm): AnimalStockBalance
+    {
+        $identity = [
+            'item_id' => $itemId, 'branch_id' => $farm->branch_id, 'farm_information_id' => $farm->id,
+            'house_barn_id' => $line->target_house_barn_id, 'pen_cage_pond_id' => $line->target_pen_cage_pond_id,
+            'stock_uom_id' => $line->stock_uom_id,
+        ];
+        $key = $this->animalIdentities->key($identity);
+        $balance = AnimalStockBalance::query()->firstOrCreate(['identity_key' => $key], $identity);
+
+        return AnimalStockBalance::query()->lockForUpdate()->findOrFail($balance->id);
     }
 
     private function equipment(PurchaseReceipt $receipt, PurchaseReceiptLine $line, $master, Inventory $inventory, ?FarmInformation $farm, int $quantity, User $actor): void

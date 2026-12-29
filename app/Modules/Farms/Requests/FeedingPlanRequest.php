@@ -13,6 +13,6 @@ class FeedingPlanRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['plan_date' => ['required', 'date_format:Y-m-d'], 'animal_balance_id' => ['required', 'integer', 'exists:inventory_balances,id'], 'food_item_id' => ['required', 'integer', 'exists:items,id'], 'stock_uom_id' => ['required', 'integer', 'exists:uoms,id'], 'quantity' => ['required', 'numeric', 'min:0']];
+        return ['plan_date' => ['required', 'date_format:Y-m-d'], 'animal_balance_id' => ['required', 'integer', 'exists:animal_stock_balances,id'], 'food_item_id' => ['required', 'integer', 'exists:items,id'], 'stock_uom_id' => ['required', 'integer', 'exists:uoms,id'], 'quantity' => ['required', 'numeric', 'min:0']];
     }
 }

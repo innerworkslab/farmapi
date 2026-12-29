@@ -15,6 +15,7 @@ class InventoryBalanceService
     public function paginate(array $filters, User $actor): LengthAwarePaginator
     {
         $query = BranchAccess::scope(InventoryBalance::query(), $actor)
+            ->where('category', '<>', 'animal')
             ->with(['inventory', 'stockLot', 'equipmentInstance', 'stockUom'])
             ->when($filters['category'] ?? null, fn (Builder $query, string $category) => $query->where('category', $category))
             ->when($filters['item_id'] ?? null, fn (Builder $query, string $itemId) => $query->where('item_id', $itemId))

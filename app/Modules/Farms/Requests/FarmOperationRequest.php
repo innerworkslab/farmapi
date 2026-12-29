@@ -24,7 +24,7 @@ class FarmOperationRequest extends FormRequest
             'version' => ['sometimes', 'integer', 'min:1'],
             'targets' => ['required', 'array', 'min:1'],
             'targets.*' => ['required', 'array:animal_balance_id,quantity'],
-            'targets.*.animal_balance_id' => ['required', 'integer', 'distinct', 'exists:inventory_balances,id'],
+            'targets.*.animal_balance_id' => ['required', 'integer', 'distinct', 'exists:animal_stock_balances,id'],
             'targets.*.quantity' => ['required', 'integer', 'min:1'],
             'payload' => ['required', 'array:reason,health_status,defect_type,symptoms,severity,description,suspected_cause,action_taken,isolation_required,veterinarian_required,veterinarian_id,veterinarian_notes,disposal_method,disposal_location,age_at_death,weight,weight_uom,follow_up_date,withdrawal_days,administration_route,treatment_result,vaccination,notes,attachments,lines'],
             'payload.reason' => ['required', 'string', 'max:2000'],

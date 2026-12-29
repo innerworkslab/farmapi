@@ -3,7 +3,7 @@
 namespace App\Modules\Farms\Models;
 
 use App\Models\User;
-use App\Modules\Inventory\Models\InventoryBalance;
+use App\Modules\Inventory\Models\AnimalStockBalance;
 use App\Modules\Inventory\Models\InventoryConfirmation;
 use App\Modules\Inventory\Models\Item;
 use App\Modules\Setup\Models\Branch;
@@ -80,7 +80,7 @@ class FeedingRecord extends Model
 
     public function animalBalance(): BelongsTo
     {
-        return $this->belongsTo(InventoryBalance::class, 'animal_balance_id');
+        return $this->belongsTo(AnimalStockBalance::class, 'animal_balance_id');
     }
 
     public function animalItem(): BelongsTo

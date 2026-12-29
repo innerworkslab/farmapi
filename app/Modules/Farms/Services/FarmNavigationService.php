@@ -4,7 +4,7 @@ namespace App\Modules\Farms\Services;
 
 use App\Models\User;
 use App\Modules\Farms\Models\AnimalProfile;
-use App\Modules\Inventory\Models\InventoryBalance;
+use App\Modules\Inventory\Models\AnimalStockBalance;
 use App\Modules\Setup\Models\Animal;
 use App\Modules\Setup\Models\FarmInformation;
 use App\Support\BranchAccess;
@@ -104,12 +104,12 @@ class FarmNavigationService
         ];
     }
 
-    public function animalDetail(User $user, FarmInformation $farm, InventoryBalance $animalBalance): InventoryBalance
+    public function animalDetail(User $user, FarmInformation $farm, AnimalStockBalance $animalBalance): AnimalStockBalance
     {
         $farm = $this->findAuthorizedFarm($user, $farm);
 
         $animal = $this->animalQuery($farm, true)
-            ->where('inventory_balances.id', $animalBalance->id)
+            ->where('animal_stock_balances.id', $animalBalance->id)
             ->first();
 
         if (! $animal) {
@@ -148,11 +148,11 @@ class FarmNavigationService
     private function addAnimalCounts(Builder $query): void
     {
         $animalBalances = $this->baseAnimalAggregateQuery()
-            ->groupBy('inventory_balances.farm_information_id')
-            ->selectRaw('inventory_balances.farm_information_id')
-            ->selectRaw('SUM(inventory_balances.on_hand_quantity) as animal_count')
-            ->selectRaw("COUNT(DISTINCT CASE WHEN animals.tracking_type = 'batch' THEN inventory_balances.item_id END) as active_batch_count")
-            ->selectRaw("SUM(CASE WHEN animals.tracking_type = 'individual' THEN inventory_balances.on_hand_quantity ELSE 0 END) as individual_animal_count");
+            ->groupBy('animal_stock_balances.farm_information_id')
+            ->selectRaw('animal_stock_balances.farm_information_id')
+            ->selectRaw('SUM(animal_stock_balances.on_hand_quantity) as animal_count')
+            ->selectRaw("COUNT(DISTINCT CASE WHEN animals.tracking_type = 'batch' THEN animal_stock_balances.item_id END) as active_batch_count")
+            ->selectRaw("SUM(CASE WHEN animals.tracking_type = 'individual' THEN animal_stock_balances.on_hand_quantity ELSE 0 END) as individual_animal_count");
 
         $query
             ->leftJoinSub($animalBalances, 'farm_animal_counts', function ($join): void {
@@ -169,10 +169,10 @@ class FarmNavigationService
     private function summaryFor(FarmInformation $farm): array
     {
         $summary = $this->baseAnimalAggregateQuery()
-            ->where('inventory_balances.farm_information_id', $farm->id)
-            ->selectRaw('SUM(inventory_balances.on_hand_quantity) as total_animal_count')
-            ->selectRaw("COUNT(DISTINCT CASE WHEN animals.tracking_type = 'batch' THEN inventory_balances.item_id END) as active_batch_count")
-            ->selectRaw("SUM(CASE WHEN animals.tracking_type = 'individual' THEN inventory_balances.on_hand_quantity ELSE 0 END) as individual_animal_count")
+            ->where('animal_stock_balances.farm_information_id', $farm->id)
+            ->selectRaw('SUM(animal_stock_balances.on_hand_quantity) as total_animal_count')
+            ->selectRaw("COUNT(DISTINCT CASE WHEN animals.tracking_type = 'batch' THEN animal_stock_balances.item_id END) as active_batch_count")
+            ->selectRaw("SUM(CASE WHEN animals.tracking_type = 'individual' THEN animal_stock_balances.on_hand_quantity ELSE 0 END) as individual_animal_count")
             ->first();
 
         return [
@@ -186,7 +186,7 @@ class FarmNavigationService
     private function animalTabCounts(FarmInformation $farm): array
     {
         $summary = $this->baseAnimalAggregateQuery()
-            ->where('inventory_balances.farm_information_id', $farm->id)
+            ->where('animal_stock_balances.farm_information_id', $farm->id)
             ->selectRaw('COUNT(*) as all_records')
             ->selectRaw("COUNT(CASE WHEN animals.tracking_type = 'batch' THEN 1 END) as batch_records")
             ->selectRaw("COUNT(CASE WHEN animals.tracking_type = 'individual' THEN 1 END) as individual_records")
@@ -211,7 +211,7 @@ class FarmNavigationService
             'breeds' => $animals->map(fn ($animal) => ['id' => $animal->animal_breed_id, 'animal_type_id' => $animal->animal_type_id, 'name' => $animal->animalBreed?->name])->unique('id')->values()->all(),
             'locations' => $this->uniqueValues($rows, 'location'),
             'health_statuses' => ['healthy', 'under_observation', 'sick', 'under_treatment', 'quarantine', 'critical', 'recovered'],
-            'life_stages' => AnimalProfile::query()->whereIn('animal_balance_id', $this->animalQuery($farm)->select('inventory_balances.id'))->whereNotNull('life_stage')->distinct()->pluck('life_stage')->all(),
+            'life_stages' => AnimalProfile::query()->whereIn('animal_balance_id', $this->animalQuery($farm)->select('animal_stock_balances.id'))->whereNotNull('life_stage')->distinct()->pluck('life_stage')->all(),
         ];
     }
 
@@ -235,7 +235,7 @@ class FarmNavigationService
             ->when($view !== null && $view !== 'all', fn (Builder $query) => $query->where('animals.tracking_type', $view))
             ->when($filters['animal_type_id'] ?? null, fn (Builder $query, $id) => $query->where('animals.animal_type_id', $id))
             ->when($filters['animal_breed_id'] ?? null, fn (Builder $query, $id) => $query->where('animals.animal_breed_id', $id))
-            ->when($filters['location'] ?? null, fn (Builder $query, string $location) => $query->where('inventory_balances.location', $location))
+            ->when($filters['location'] ?? null, fn (Builder $query, string $location) => $query->where(fn ($q) => $q->whereHas('houseBarn', fn ($barn) => $barn->where('name', $location))->orWhereHas('penCagePond', fn ($pen) => $pen->where('name', $location))))
             ->when($filters['health_status'] ?? null, function (Builder $query, string $healthStatus): void {
                 $query->where(function (Builder $health) use ($healthStatus): void {
                     $health->whereHas('profile', fn ($p) => $p->where('health_status', $healthStatus));
@@ -258,21 +258,20 @@ class FarmNavigationService
 
     private function baseAnimalAggregateQuery(): Builder
     {
-        return InventoryBalance::query()
-            ->join('items', 'items.id', '=', 'inventory_balances.item_id')
+        return AnimalStockBalance::query()
+            ->join('items', 'items.id', '=', 'animal_stock_balances.item_id')
             ->leftJoin('animals', function ($join): void {
                 $join
                     ->on('animals.id', '=', 'items.itemable_id')
                     ->where('items.itemable_type', Animal::class);
             })
-            ->where('inventory_balances.category', 'animal')
-            ->where('inventory_balances.on_hand_quantity', '>', 0)
-            ->whereNotNull('inventory_balances.farm_information_id');
+            ->where('animal_stock_balances.on_hand_quantity', '>', 0)
+            ->whereNotNull('animal_stock_balances.farm_information_id');
     }
 
     private function animalQuery(FarmInformation $farm, bool $includeInactive = false): Builder
     {
-        return InventoryBalance::query()
+        return AnimalStockBalance::query()
             ->with(['profile', 'farmInformation.setting', 'farmInformation.houseBarns', 'farmInformation.penCagePonds'])
             ->withCount(['feedings', 'feedingTargets'])
             ->withCount([
@@ -285,21 +284,16 @@ class FarmNavigationService
                 'operationTargets as defect_records' => fn ($q) => $q->whereHas('operation', fn ($o) => $o->where('type', 'health')),
                 'operationTargets as mortality_records' => fn ($q) => $q->whereHas('operation', fn ($o) => $o->where('type', 'mortality')),
             ])
-            ->with([
-                'item' => fn ($query) => $query->with('itemable'),
-                'inventory',
-                'stockLot',
-            ])
-            ->join('items', 'items.id', '=', 'inventory_balances.item_id')
+            ->with(['item' => fn ($query) => $query->with('itemable'), 'houseBarn', 'penCagePond'])
+            ->join('items', 'items.id', '=', 'animal_stock_balances.item_id')
             ->leftJoin('animals', function ($join): void {
                 $join
                     ->on('animals.id', '=', 'items.itemable_id')
                     ->where('items.itemable_type', Animal::class);
             })
-            ->where('inventory_balances.category', 'animal')
-            ->where('inventory_balances.farm_information_id', $farm->id)
-            ->when(! $includeInactive, fn ($q) => $q->where('inventory_balances.on_hand_quantity', '>', 0))
-            ->addSelect('inventory_balances.*')
+            ->where('animal_stock_balances.farm_information_id', $farm->id)
+            ->when(! $includeInactive, fn ($q) => $q->where('animal_stock_balances.on_hand_quantity', '>', 0))
+            ->addSelect('animal_stock_balances.*')
             ->orderByRaw("CASE WHEN animals.tracking_type = 'batch' THEN 0 ELSE 1 END")
             ->orderBy('items.name');
     }

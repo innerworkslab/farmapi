@@ -9,6 +9,8 @@ use App\Modules\Farms\Models\FarmSetting;
 use App\Modules\Farms\Models\FeedingPlan;
 use App\Modules\Farms\Models\FeedingRecord;
 use App\Modules\Inventory\Models\InventoryBalance;
+use App\Modules\Inventory\Models\AnimalStockBalance;
+use App\Modules\Inventory\Models\AnimalStockLedgerEntry;
 use App\Modules\Inventory\Models\InventoryLedgerEntry;
 use App\Modules\Inventory\Services\InventoryItemResolver;
 use App\Modules\Setup\Models\FarmInformation;
@@ -71,7 +73,7 @@ class FarmReportService
             if ($this->settings($farm, $actor)['status'] !== 'active') {
                 throw ValidationException::withMessages(['farm' => 'Inactive farms cannot receive plans.']);
             }
-            $animal = InventoryBalance::query()->where('category', 'animal')->where('farm_information_id', $farm->id)->where('on_hand_quantity', '>', 0)->lockForUpdate()->findOrFail($data['animal_balance_id']);
+            $animal = AnimalStockBalance::query()->where('farm_information_id', $farm->id)->where('on_hand_quantity', '>', 0)->lockForUpdate()->findOrFail($data['animal_balance_id']);
             $food = app(InventoryItemResolver::class)->resolve('food', (int) $data['food_item_id']);
             if ((int) $food['stock_uom_id'] !== (int) $data['stock_uom_id']) {
                 throw ValidationException::withMessages(['stock_uom_id' => 'Use the food stock UOM.']);
@@ -114,7 +116,7 @@ class FarmReportService
         $this->farm($farm, $actor);
         $settings = $this->settings($farm, $actor);
         $date ??= now($settings['timezone'])->toDateString();
-        $animals = InventoryBalance::query()->with('profile', 'item.itemable')->where('category', 'animal')->where('farm_information_id', $farm->id)->get();
+        $animals = AnimalStockBalance::query()->with('profile', 'item.itemable')->where('farm_information_id', $farm->id)->get();
         $profiles = $animals->pluck('profile')->filter();
         $initial = $animals->sum(fn ($a) => (float) ($a->profile?->initial_quantity ?? $a->on_hand_quantity));
         $deaths = $profiles->sum('death_quantity');
@@ -172,9 +174,9 @@ class FarmReportService
                 'reference' => $f->feeding_number, 'record_id' => $f->id, 'workflow_state' => $f->status,
                 'actor_id' => $f->created_by_id, 'confirmed_by_id' => $f->confirmed_by_id, 'quantity' => $f->lines->sum('quantity'), 'payload' => $f->toArray()]);
         }
-        $movements = InventoryLedgerEntry::query()->where('farm_information_id', $farm->id)->whereIn('source_type', ['animal_receipt', 'equipment_receipt', 'transfer', 'sale', 'production']);
+        $movements = AnimalStockLedgerEntry::query()->where('farm_information_id', $farm->id)->whereIn('source_type', ['animal_receipt', 'transfer', 'sale', 'production']);
         if (! empty($filters['animal_balance_id'])) {
-            $balance = InventoryBalance::query()->where('farm_information_id', $farm->id)->findOrFail($filters['animal_balance_id']);
+            $balance = AnimalStockBalance::query()->where('farm_information_id', $farm->id)->findOrFail($filters['animal_balance_id']);
             $movements->where('identity_key', $balance->identity_key);
         }
         foreach ($movements->get() as $m) {
@@ -206,8 +208,8 @@ class FarmReportService
             }
         }
         foreach ($rows as &$row) {
-            $balance = InventoryBalance::query()->with('profile')->findOrFail($row['animal_balance_id']);
-            $ledger = InventoryLedgerEntry::query()->where('identity_key', $balance->identity_key)->get();
+            $balance = AnimalStockBalance::query()->with('profile')->findOrFail($row['animal_balance_id']);
+            $ledger = AnimalStockLedgerEntry::query()->where('identity_key', $balance->identity_key)->get();
             $before = (float) $balance->on_hand_quantity - $ledger->sum(fn ($m) => (float) $m->quantity_in - (float) $m->quantity_out) + $ledger->filter(fn ($m) => ($m->metadata['activity_date'] ?? $m->posted_at->toDateString()) < $row['date'])->sum(fn ($m) => (float) $m->quantity_in - (float) $m->quantity_out);
             $row['starting_quantity'] = max(0, $before);
             $row['daily_mortality_percentage'] = $before > 0 ? round($row['death_quantity'] / $before * 100, 4) : null;
@@ -259,7 +261,7 @@ class FarmReportService
         foreach ($followups as $op) {
             $alerts[] = ['type' => 'follow_up', 'operation_id' => $op->id, 'due_date' => $op->payload['follow_up_date'], 'reference' => $op->reference];
         }
-        foreach (InventoryBalance::query()->with('profile')->where('farm_information_id', $farm->id)->where('category', 'animal')->get() as $animal) {
+        foreach (AnimalStockBalance::query()->with('profile')->where('farm_information_id', $farm->id)->get() as $animal) {
             if ($animal->profile?->withdrawal_end_date && $animal->profile->withdrawal_end_date->toDateString() >= $today) {
                 $alerts[] = ['type' => 'withdrawal', 'animal_balance_id' => $animal->id, 'until' => $animal->profile->withdrawal_end_date->toDateString()];
             }

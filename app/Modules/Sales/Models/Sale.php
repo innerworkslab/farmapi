@@ -2,7 +2,7 @@
 
 namespace App\Modules\Sales\Models;
 
-use App\Modules\Inventory\Models\InventoryBalance;
+use App\Modules\Inventory\Models\AnimalStockBalance;
 use App\Modules\Setup\Models\Customer;
 use App\Modules\Setup\Models\Branch;
 use App\Modules\Setup\Models\FarmInformation;
@@ -41,7 +41,7 @@ class Sale extends Model
 
     public function balance(): BelongsTo
     {
-        return $this->belongsTo(InventoryBalance::class, 'inventory_balance_id');
+        return $this->belongsTo(AnimalStockBalance::class, 'inventory_balance_id');
     }
 
     public function receivableEntries(): HasMany

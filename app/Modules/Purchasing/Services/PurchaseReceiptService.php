@@ -86,7 +86,9 @@ class PurchaseReceiptService
 
             $postingBatchId = 'PRB-'.now()->format('YmdHis').'-'.Str::upper(Str::random(6));
             foreach ($receipt->lines as $line) {
-                BranchAccess::locations($actor, (int) $invoice->branch_id, $line->target_inventory_id, $line->target_farm_information_id);
+                if ($line->category !== 'animal') {
+                    BranchAccess::locations($actor, (int) $invoice->branch_id, $line->target_inventory_id, $line->target_farm_information_id);
+                }
                 if (in_array($line->category, ['animal', 'equipment'], true)) {
                     $this->assets->receive($receipt, $line, $actor);
 
@@ -201,8 +203,14 @@ class PurchaseReceiptService
                 throw ValidationException::withMessages(["lines.{$index}.purchase_invoice_line_id" => 'Receipt line must reference this invoice.']);
             }
 
-            if (empty($line['target_inventory_id'])) {
+            if ($invoiceLine->category !== 'animal' && empty($line['target_inventory_id'])) {
                 throw ValidationException::withMessages(["lines.{$index}.target_inventory_id" => 'Select the destination inventory on the receipt line.']);
+            }
+            if ($invoiceLine->category === 'animal' && (bool) ($line['target_house_barn_id'] ?? null) === (bool) ($line['target_pen_cage_pond_id'] ?? null)) {
+                throw ValidationException::withMessages(["lines.{$index}.target_house_barn_id" => 'Select exactly one house/barn or pen/cage/pond for animal stock.']);
+            }
+            if ($invoiceLine->category === 'animal' && ! empty($line['target_inventory_id'])) {
+                throw ValidationException::withMessages(["lines.{$index}.target_inventory_id" => 'Animals are stocked directly at farm locations, not in warehouses.']);
             }
 
             $asset = in_array($invoiceLine->category, ['animal', 'equipment'], true);
@@ -211,7 +219,7 @@ class PurchaseReceiptService
                 $units = app(\App\Modules\Setup\Services\FarmReceivingUomService::class)->normalize($units);
             }
 
-            BranchAccess::locations($actor, (int) $invoice->branch_id, $line['target_inventory_id'] ?? null, $line['target_farm_information_id'] ?? $invoiceLine->target_farm_information_id);
+            BranchAccess::locations($actor, (int) $invoice->branch_id, $invoiceLine->category === 'animal' ? null : ($line['target_inventory_id'] ?? null), $line['target_farm_information_id'] ?? $invoiceLine->target_farm_information_id);
 
             if ((float) ($line['rejected_quantity'] ?? 0) > 0 && empty($line['rejection_reason'])) {
                 throw ValidationException::withMessages(['rejection_reason' => 'Rejected units require a reason.']);
@@ -234,6 +242,8 @@ class PurchaseReceiptService
                 'rejection_reason' => $line['rejection_reason'] ?? null,
                 'target_inventory_id' => $line['target_inventory_id'] ?? null,
                 'target_farm_information_id' => $line['target_farm_information_id'] ?? $invoiceLine->target_farm_information_id,
+                'target_house_barn_id' => $line['target_house_barn_id'] ?? null,
+                'target_pen_cage_pond_id' => $line['target_pen_cage_pond_id'] ?? null,
                 'purchase_uom_id' => $units['purchase_uom_id'],
                 'stock_uom_id' => $units['stock_uom_id'],
                 'conversion_factor' => $units['conversion_factor'],
