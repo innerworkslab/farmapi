@@ -85,6 +85,7 @@ class AccountBalanceListService
             return ['id' => $account->id, 'code' => $account->code, 'name' => $account->name, 'status' => $account->status,
                 'currency_code' => $single['currency_code'] ?? null, 'total_invoiced' => $single['total_invoiced'] ?? ($rows ? null : '0.00'),
                 'total_paid' => $single['total_paid'] ?? ($rows ? null : '0.00'), 'balance' => $balance,
+                'credit_limit' => Money::decimal(Money::minor((string) ($account->credit_limit ?? '0'))),
                 'total_credit' => $credit === null ? null : Money::decimal($credit),
                 'available_credit' => $credit === null ? null : Money::decimal(max(Money::minor((string) ($account->credit_limit ?? '0')) - $credit, 0)),
                 'balances' => $rows];
