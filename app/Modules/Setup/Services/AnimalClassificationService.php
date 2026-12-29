@@ -49,7 +49,7 @@ class AnimalClassificationService
                 }
                 $record = $id ? $this->records->find($kind, $id, true) : null;
                 if ($record && $kind !== 'animal-types' && (int) $record->animal_type_id !== (int) $parentId && $this->records->isReferenced($kind, $record)) {
-                    throw ValidationException::withMessages(['animal_type_id' => 'A referenced category or breed cannot be moved to another type.']);
+                    throw ValidationException::withMessages(['animal_type_id' => 'A referenced breed cannot be moved to another type.']);
                 }
                 $class = $this->records->modelClass($kind);
                 $table = (new $class)->getTable();
@@ -63,22 +63,22 @@ class AnimalClassificationService
                 if ($kind !== 'animal-types') {
                     $payload['animal_type_id'] = $parentId;
                 }
-                $renamed = $record && $record->name !== $payload['name'];
                 if ($record) {
+                    $renamed = $record->name !== $payload['name'];
                     $record->fill($payload);
                     $record->version++;
                     $record->save();
                 } else {
+                    $renamed = false;
                     $record = $class::create($payload);
                 }
-                if ($renamed && $kind === 'animal-categories') {
+                if ($renamed && $kind === 'animal-types') {
                     foreach ($this->records->animalsUsing($kind, $record->id)->lockForUpdate()->get() as $animal) {
                         if (! $animal->trashed()) {
                             $this->items->syncFromMaster($animal);
                         }
                     }
                 }
-
                 $result = $this->find($kind, $record->id);
                 $result->wasRecentlyCreated = $id === null;
 
@@ -127,18 +127,15 @@ class AnimalClassificationService
     {
         Validator::make($data, [
             'animal_type_id' => ['required', 'integer', 'min:1'],
-            'animal_category_id' => ['required', 'integer', 'min:1'],
             'animal_breed_id' => ['required', 'integer', 'min:1'],
         ])->validate();
         $type = $this->records->query('animal-types')->whereKey($data['animal_type_id'])->lockForUpdate()->first();
         if (! $type || $type->status !== 'active') {
             throw ValidationException::withMessages(['animal_type_id' => 'Select an active animal type.']);
         }
-        foreach (['animal-categories' => 'animal_category_id', 'animal-breeds' => 'animal_breed_id'] as $kind => $field) {
-            $selected = $this->records->query($kind)->whereKey($data[$field])->where('animal_type_id', $type->id)->where('status', 'active')->lockForUpdate()->first();
-            if (! $selected) {
-                throw ValidationException::withMessages([$field => 'Select an active record belonging to the selected animal type.']);
-            }
+        $breed = $this->records->query('animal-breeds')->whereKey($data['animal_breed_id'])->where('animal_type_id', $type->id)->where('status', 'active')->lockForUpdate()->first();
+        if (! $breed) {
+            throw ValidationException::withMessages(['animal_breed_id' => 'Select an active breed belonging to the selected animal type.']);
         }
 
     }

@@ -42,7 +42,6 @@ class FarmNavigationService
             ->when($filters['animal_type_id'] ?? null, function (Builder $query, $typeId): void {
                 $query->whereHas('currentAnimal', fn (Builder $animal) => $animal->where('animal_type_id', $typeId));
             })
-            ->when($filters['animal_category_id'] ?? null, fn ($query, $id) => $query->whereHas('currentAnimal', fn ($animal) => $animal->where('animal_category_id', $id)))
             ->when($filters['animal_breed_id'] ?? null, fn ($query, $id) => $query->whereHas('currentAnimal', fn ($animal) => $animal->where('animal_breed_id', $id)))
             ->when($filters['status'] ?? null, function (Builder $query, string $status): void {
                 $query->where(function ($q) use ($status): void {
@@ -97,7 +96,6 @@ class FarmNavigationService
                 'view' => $filters['view'] ?? $filters['tracking_type'] ?? 'all',
                 'search' => $filters['search'] ?? null,
                 'animal_type_id' => $filters['animal_type_id'] ?? null,
-                'animal_category_id' => $filters['animal_category_id'] ?? null,
                 'animal_breed_id' => $filters['animal_breed_id'] ?? null,
                 'location' => $filters['location'] ?? null,
                 'health_status' => $filters['health_status'] ?? null,
@@ -210,7 +208,6 @@ class FarmNavigationService
         return [
             'views' => ['all', 'batch', 'individual'],
             'animal_types' => $animals->map(fn ($animal) => ['id' => $animal->animal_type_id, 'name' => $animal->animalType?->name])->unique('id')->values()->all(),
-            'animal_categories' => $animals->map(fn ($animal) => ['id' => $animal->animal_category_id, 'animal_type_id' => $animal->animal_type_id, 'name' => $animal->animalCategory?->name])->unique('id')->values()->all(),
             'breeds' => $animals->map(fn ($animal) => ['id' => $animal->animal_breed_id, 'animal_type_id' => $animal->animal_type_id, 'name' => $animal->animalBreed?->name])->unique('id')->values()->all(),
             'locations' => $this->uniqueValues($rows, 'location'),
             'health_statuses' => ['healthy', 'under_observation', 'sick', 'under_treatment', 'quarantine', 'critical', 'recovered'],
@@ -237,7 +234,6 @@ class FarmNavigationService
         return $this->animalQuery($farm)
             ->when($view !== null && $view !== 'all', fn (Builder $query) => $query->where('animals.tracking_type', $view))
             ->when($filters['animal_type_id'] ?? null, fn (Builder $query, $id) => $query->where('animals.animal_type_id', $id))
-            ->when($filters['animal_category_id'] ?? null, fn (Builder $query, $id) => $query->where('animals.animal_category_id', $id))
             ->when($filters['animal_breed_id'] ?? null, fn (Builder $query, $id) => $query->where('animals.animal_breed_id', $id))
             ->when($filters['location'] ?? null, fn (Builder $query, string $location) => $query->where('inventory_balances.location', $location))
             ->when($filters['health_status'] ?? null, function (Builder $query, string $healthStatus): void {

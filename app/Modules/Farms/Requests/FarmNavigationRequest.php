@@ -22,7 +22,6 @@ class FarmNavigationRequest extends FormRequest
             'search' => ['nullable', 'string', 'max:100'],
             'branch_id' => ['nullable', 'integer', 'min:1'],
             'animal_type_id' => ['nullable', 'integer', 'min:1'],
-            'animal_category_id' => ['nullable', 'integer', 'min:1'],
             'animal_breed_id' => ['nullable', 'integer', 'min:1'],
             'status' => ['nullable', Rule::in(['active', 'inactive'])],
             'view' => ['nullable', Rule::in(['all', 'batch', 'individual'])],

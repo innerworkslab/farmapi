@@ -80,7 +80,7 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::prefix('setup')->group(function (): void {
-            foreach (['animal-types', 'animal-categories', 'animal-breeds'] as $kind) {
+            foreach (['animal-types', 'animal-breeds'] as $kind) {
                 $permission = 'setup.'.str_replace('-', '_', $kind);
                 $readPermission = $permission.'.view|setup.animals.view|setup.animals.create|setup.animals.update';
                 if ($kind === 'animal-types') {

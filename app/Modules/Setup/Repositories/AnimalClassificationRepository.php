@@ -4,7 +4,6 @@ namespace App\Modules\Setup\Repositories;
 
 use App\Modules\Setup\Models\Animal;
 use App\Modules\Setup\Models\AnimalBreed;
-use App\Modules\Setup\Models\AnimalCategory;
 use App\Modules\Setup\Models\AnimalType;
 use App\Modules\Setup\Models\Medicine;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -17,7 +16,6 @@ class AnimalClassificationRepository
     {
         return match ($kind) {
             'animal-types' => AnimalType::class,
-            'animal-categories' => AnimalCategory::class,
             'animal-breeds' => AnimalBreed::class,
             default => abort(404),
         };
@@ -47,7 +45,6 @@ class AnimalClassificationRepository
     {
         $field = match ($kind) {
             'animal-types' => 'animal_type_id',
-            'animal-categories' => 'animal_category_id',
             'animal-breeds' => 'animal_breed_id',
         };
 
@@ -58,7 +55,6 @@ class AnimalClassificationRepository
     {
         return $this->animalsUsing($kind, $record->id)->exists()
             || ($kind === 'animal-types' && (Medicine::withTrashed()->where('animal_type_id', $record->id)->exists()
-                || AnimalCategory::withTrashed()->where('animal_type_id', $record->id)->exists()
                 || AnimalBreed::withTrashed()->where('animal_type_id', $record->id)->exists()));
     }
 }

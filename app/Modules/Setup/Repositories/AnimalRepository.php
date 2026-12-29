@@ -18,11 +18,11 @@ class AnimalRepository extends BusinessMasterRepository
 
     protected function filterColumns(): array
     {
-        return ['gender' => 'gender', 'tracking_type' => 'tracking_type', 'animal_type_id' => 'animal_type_id', 'animal_category_id' => 'animal_category_id', 'animal_breed_id' => 'animal_breed_id'];
+        return ['gender' => 'gender', 'tracking_type' => 'tracking_type', 'animal_type_id' => 'animal_type_id', 'animal_breed_id' => 'animal_breed_id'];
     }
 
     protected function relations(): array
     {
-        return ['animalType', 'animalCategory', 'animalBreed'];
+        return ['animalType', 'animalBreed'];
     }
 }

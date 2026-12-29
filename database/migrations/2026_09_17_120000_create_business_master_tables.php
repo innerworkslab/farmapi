@@ -190,9 +190,7 @@ return new class extends Migration
             $table->string('batch_flock_number')->nullable()->unique();
             $table->string('name')->nullable();
             $table->foreignId('animal_type_id')->constrained('animal_types')->restrictOnDelete();
-            $table->foreignId('animal_category_id');
             $table->foreignId('animal_breed_id');
-            $table->foreign(['animal_category_id', 'animal_type_id'], 'animals_category_type_foreign')->references(['id', 'animal_type_id'])->on('animal_categories')->restrictOnDelete();
             $table->foreign(['animal_breed_id', 'animal_type_id'], 'animals_breed_type_foreign')->references(['id', 'animal_type_id'])->on('animal_breeds')->restrictOnDelete();
             $table->string('gender');
             $table->string('color_marking')->nullable();
@@ -200,7 +198,7 @@ return new class extends Migration
             $table->unsignedInteger('version')->default(1);
             $table->timestamps();
             $table->softDeletes();
-            $table->index(['animal_type_id', 'animal_category_id']);
+            $table->index('animal_type_id');
             $table->index(['animal_breed_id', 'gender']);
         });
 

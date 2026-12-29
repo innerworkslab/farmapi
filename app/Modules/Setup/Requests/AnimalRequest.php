@@ -27,7 +27,6 @@ class AnimalRequest extends FormRequest
             'category' => ['prohibited'],
             'breed' => ['prohibited'],
             'animal_type_id' => ['required', 'integer', Rule::exists('animal_types', 'id')->where('status', 'active')->whereNull('deleted_at')],
-            'animal_category_id' => ['required', 'integer', Rule::exists('animal_categories', 'id')->where('animal_type_id', $typeId)->where('status', 'active')->whereNull('deleted_at')],
             'animal_breed_id' => ['required', 'integer', Rule::exists('animal_breeds', 'id')->where('animal_type_id', $typeId)->where('status', 'active')->whereNull('deleted_at')],
             'gender' => ['required', 'string', 'max:50'],
             'color_marking' => ['nullable', 'string', 'max:255'],

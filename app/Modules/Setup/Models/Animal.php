@@ -25,7 +25,6 @@ class Animal extends Model
         'batch_flock_number',
         'name',
         'animal_type_id',
-        'animal_category_id',
         'animal_breed_id',
         'gender',
         'color_marking',
@@ -33,7 +32,7 @@ class Animal extends Model
         'version',
     ];
 
-    protected $with = ['animalType', 'animalCategory', 'animalBreed'];
+    protected $with = ['animalType', 'animalBreed'];
 
     protected static function newFactory(): AnimalFactory
     {
@@ -56,17 +55,12 @@ class Animal extends Model
 
     protected function casts(): array
     {
-        return ['animal_type_id' => 'integer', 'animal_category_id' => 'integer', 'animal_breed_id' => 'integer'];
+        return ['animal_type_id' => 'integer', 'animal_breed_id' => 'integer'];
     }
 
     public function animalType(): BelongsTo
     {
         return $this->belongsTo(AnimalType::class);
-    }
-
-    public function animalCategory(): BelongsTo
-    {
-        return $this->belongsTo(AnimalCategory::class);
     }
 
     public function animalBreed(): BelongsTo
@@ -78,10 +72,8 @@ class Animal extends Model
     {
         return [
             'animal_type_id' => $this->animal_type_id,
-            'animal_category_id' => $this->animal_category_id,
             'animal_breed_id' => $this->animal_breed_id,
             'animal_type' => ['id' => $this->animal_type_id, 'name' => $this->animalType?->name],
-            'animal_category' => ['id' => $this->animal_category_id, 'name' => $this->animalCategory?->name],
             'animal_breed' => ['id' => $this->animal_breed_id, 'name' => $this->animalBreed?->name],
         ];
     }

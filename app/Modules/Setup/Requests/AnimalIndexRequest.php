@@ -17,7 +17,6 @@ class AnimalIndexRequest extends FormRequest
         return [
             'search' => ['nullable', 'string', 'max:100'],
             'animal_type_id' => ['nullable', 'integer', 'min:1'],
-            'animal_category_id' => ['nullable', 'integer', 'min:1'],
             'animal_breed_id' => ['nullable', 'integer', 'min:1'],
             'gender' => ['nullable', 'string', 'max:50'],
             'tracking_type' => ['nullable', Rule::in(['batch', 'individual'])],

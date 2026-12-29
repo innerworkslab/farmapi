@@ -111,7 +111,7 @@ class AssetReceivingService
                 if (array_key_exists('breed', $row)) {
                     $this->invalid('animal_breed_id', 'Select animal_breed_id instead of entering a breed name.');
                 }
-                $classificationIds = ['animal_type_id' => $master->animal_type_id, 'animal_category_id' => $master->animal_category_id, 'animal_breed_id' => $row['animal_breed_id'] ?? $master->animal_breed_id];
+                $classificationIds = ['animal_type_id' => $master->animal_type_id, 'animal_breed_id' => $row['animal_breed_id'] ?? $master->animal_breed_id];
                 app(AnimalClassificationService::class)->validateAnimalSelection($classificationIds);
                 $animal = Animal::query()->create($classificationIds + [
                     'code' => 'RCV-'.Str::uuid(), 'tracking_type' => $master->tracking_type, $identityField => $identity,

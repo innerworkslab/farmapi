@@ -16,11 +16,6 @@ class AnimalType extends Model
 
     protected $hidden = ['normalized_name', 'deleted_at'];
 
-    public function categories(): HasMany
-    {
-        return $this->hasMany(AnimalCategory::class);
-    }
-
     public function breeds(): HasMany
     {
         return $this->hasMany(AnimalBreed::class);
