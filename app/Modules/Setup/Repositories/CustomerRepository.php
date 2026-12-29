@@ -25,4 +25,14 @@ class CustomerRepository extends BusinessMasterRepository
     {
         return ['preferredBranch'];
     }
+
+    protected function orderColumn(): string
+    {
+        return 'created_at';
+    }
+
+    protected function orderDirection(): string
+    {
+        return 'desc';
+    }
 }

@@ -54,7 +54,8 @@ abstract class BusinessMasterRepository
                 }
                 $this->applyCustomFilters($query, $filters);
             })
-            ->orderBy($this->orderColumn())
+            ->orderBy($this->orderColumn(), $this->orderDirection())
+            ->orderByDesc('id')
             ->paginate((int) ($filters['per_page'] ?? 15));
     }
 
@@ -106,6 +107,11 @@ abstract class BusinessMasterRepository
     protected function orderColumn(): string
     {
         return 'name';
+    }
+
+    protected function orderDirection(): string
+    {
+        return 'asc';
     }
 
     /** @param array<string, mixed> $filters */

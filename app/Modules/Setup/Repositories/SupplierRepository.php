@@ -27,6 +27,16 @@ class SupplierRepository extends BusinessMasterRepository
         return ['preferredBranch', 'types'];
     }
 
+    protected function orderColumn(): string
+    {
+        return 'created_at';
+    }
+
+    protected function orderDirection(): string
+    {
+        return 'desc';
+    }
+
     protected function applyCustomFilters(Builder $query, array $filters): void
     {
         $types = $filters['types'] ?? ($filters['type'] ?? null);
