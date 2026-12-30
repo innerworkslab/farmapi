@@ -33,6 +33,7 @@ class DatabaseSeeder extends Seeder
             DemoFinancialCategoryPermissionsSeeder::class,
             DemoFinancialControlPermissionsSeeder::class,
             PurchasePaymentCategorySeeder::class,
+            SalesReceiptCategorySeeder::class,
             DemoStaffPermissionsSeeder::class,
             DemoStaffAdvancePermissionsSeeder::class,
             DemoDepreciationPermissionsSeeder::class,

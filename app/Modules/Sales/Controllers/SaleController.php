@@ -54,7 +54,7 @@ class SaleController extends Controller
 
     public function receive(Sale $sale, Request $request): JsonResponse
     {
-        $data = $request->validate(['currency_code' => ['sometimes', 'regex:/^[A-Z]{3}$/'], 'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'], 'cashbook_id' => ['required', 'integer', 'exists:cashbooks,id'], 'cash_category_id' => ['required', 'integer', 'exists:cash_ledger_categories,id'], 'idempotency_key' => ['required', 'string', 'min:1', 'max:100']]);
+        $data = $request->validate(['currency_code' => ['sometimes', 'regex:/^[A-Z]{3}$/'], 'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'], 'cashbook_id' => ['required', 'integer', 'exists:cashbooks,id'], 'cash_category_id' => ['sometimes', 'nullable', 'integer', 'exists:cash_ledger_categories,id'], 'idempotency_key' => ['required', 'string', 'min:1', 'max:100']]);
 
         return response()->json(['message' => 'Receivable payment posted.', 'data' => $this->sales->receive($sale, $data, $request->user())]);
     }
