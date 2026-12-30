@@ -33,6 +33,7 @@ class FeedingLineResource extends JsonResource
             'stock_uom_id' => $this->stock_uom_id,
             'quantity' => (float) $this->quantity,
             'wastage_quantity' => (float) $this->wastage_quantity,
+            'fed_quantity' => max(0, (float) $this->quantity - (float) $this->wastage_quantity),
             'quantity_per_animal' => (float) $this->quantity_per_animal,
             'notes' => $this->notes,
             'metadata' => $this->metadata,

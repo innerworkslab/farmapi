@@ -97,7 +97,7 @@ class FarmReportService
                 foreach ($ids as $id) {
                     $key = $id.':'.$line->food_item_id.':'.$line->stock_uom_id;
                     $rows[$key] ??= ['animal_balance_id' => $id, 'food_item_id' => $line->food_item_id, 'stock_uom_id' => $line->stock_uom_id, 'planned_quantity' => null, 'actual_quantity' => 0, 'wastage_quantity' => 0];
-                    $rows[$key]['actual_quantity'] += (float) $line->quantity / $ids->count();
+                    $rows[$key]['actual_quantity'] += max(0, (float) $line->quantity - (float) $line->wastage_quantity) / $ids->count();
                     $rows[$key]['wastage_quantity'] += (float) $line->wastage_quantity / $ids->count();
                 }
             }
@@ -136,10 +136,16 @@ class FarmReportService
             'healthy_animal_count' => max(0, $animals->sum('on_hand_quantity') - $health), 'sick_animal_count' => $health,
             'under_treatment_count' => $treatment, 'death_count' => $deaths, 'deaths_today' => $dailyDeaths,
             'mortality_rate' => $initial > 0 ? round($deaths / $initial * 100, 4) : 0,
-            'feed_consumption_summary' => ['today_quantity' => $feedLines->sum('quantity'), 'today_wastage' => $feedLines->sum('wastage_quantity'),
+            'feed_consumption_summary' => ['today_quantity' => $feedLines->sum('quantity'),
+                'today_fed_quantity' => $feedLines->sum(fn ($line) => max(0, (float) $line->quantity - (float) $line->wastage_quantity)),
+                'today_wastage' => $feedLines->sum('wastage_quantity'),
                 'today_cost' => number_format($feedCosts, 2, '.', ''), 'records_today' => $feedings->count(),
                 'planned_actual_by_animal' => $this->feedingComparison($farm, $date, $feedings),
-                'by_item' => $feedLines->groupBy('food_item_id')->map(fn ($lines) => ['quantity' => $lines->sum('quantity'), 'wastage' => $lines->sum('wastage_quantity')])->all()],
+                'by_item' => $feedLines->groupBy('food_item_id')->map(fn ($lines) => [
+                    'quantity' => $lines->sum('quantity'),
+                    'fed_quantity' => $lines->sum(fn ($line) => max(0, (float) $line->quantity - (float) $line->wastage_quantity)),
+                    'wastage' => $lines->sum('wastage_quantity'),
+                ])->all()],
             'medicine_usage_summary' => ['today_quantity' => $medicineLines->sum('quantity'), 'today_cost' => number_format($medicineLines->sum(fn ($l) => (float) $l['cost']), 2, '.', ''),
                 'records_today' => $medication->count(), 'animals_treated' => $medication->sum(fn ($o) => $o->targets->sum('quantity')),
                 'medicines_by_item' => $medicineLines->groupBy('medicine_item_id')->map(fn ($lines) => ['quantity' => $lines->sum('quantity'), 'stock_uom_id' => $lines->first()['stock_uom_id']])->all(),

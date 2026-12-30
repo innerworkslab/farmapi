@@ -44,6 +44,7 @@ class FeedingRecordResource extends JsonResource
             'totals' => [
                 'quantity' => (float) $this->lines->sum(fn ($line) => (float) $line->quantity),
                 'wastage_quantity' => (float) $this->lines->sum(fn ($line) => (float) $line->wastage_quantity),
+                'fed_quantity' => $this->lines->sum(fn ($line) => max(0, (float) $line->quantity - (float) $line->wastage_quantity)),
             ],
             'posting_batch_id' => $this->posting_batch_id,
             'version' => $this->version,

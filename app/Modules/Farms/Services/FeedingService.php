@@ -406,7 +406,9 @@ class FeedingService
             if ($wastage > $quantity) {
                 throw ValidationException::withMessages(['wastage_quantity' => 'Wastage cannot exceed total issued quantity.']);
             }
-            $quantityPerAnimal = round($quantity / max(1, (float) $feeding->animal_count), 6);
+            // Quantity is the total issued from stock; wastage is a portion of it, so only the remainder is fed.
+            $fedQuantity = round($quantity - $wastage, 6);
+            $quantityPerAnimal = round($fedQuantity / max(1, (float) $feeding->animal_count), 6);
 
             $feeding->lines()->create([
                 'line_number' => $line['line_number'] ?? ($index + 1),
@@ -421,6 +423,7 @@ class FeedingService
                 'metadata' => [
                     'original_quantity' => (string) $line['quantity'],
                     'original_wastage_quantity' => (string) ($line['wastage_quantity'] ?? 0),
+                    'original_fed_quantity' => (string) max(0, (float) $line['quantity'] - (float) ($line['wastage_quantity'] ?? 0)),
                     'original_uom_id' => $quantityUomId,
                     'conversion_factor' => $quantity / (float) $line['quantity'],
                     'fefo_recommended_stock_lot_id' => $this->fefoLotId((int) $line['food_item_id'], (int) $line['inventory_id']),
@@ -531,6 +534,7 @@ class FeedingService
                         'animal_balance_id' => $feeding->animal_balance_id,
                         'animal_count' => (float) $feeding->animal_count,
                         'quantity_per_animal' => (float) $line->quantity_per_animal,
+                        'fed_quantity' => round($allocatedQuantity - ((float) $line->wastage_quantity * $allocatedQuantity / max($quantity, 0.000001)), 6),
                         'wastage_quantity' => (float) $line->wastage_quantity,
                     ],
                 ]);
